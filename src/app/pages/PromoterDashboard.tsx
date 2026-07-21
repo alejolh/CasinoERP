@@ -1,0 +1,937 @@
+import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router';
+import { Wallet, Award, Calculator, LogOut, Clock, CheckCircle, AlertCircle, Plus, FileCheck, TrendingDown, TrendingUp, Edit2, Activity, X } from 'lucide-react';
+import RegisterAwardModal from '../components/RegisterAwardModal';
+import CloseShiftModal from '../components/CloseShiftModal';
+import AddBaseModal from '../components/AddBaseModal';
+import { formatCOP } from '../utils/currency';
+
+interface Base {
+  id: number;
+  amount: number;
+  time: string;
+  signature: string;
+}
+
+interface Award {
+  id: number;
+  machine: number;
+  amount: number;
+  time: string;
+}
+
+interface MachineCounter {
+  id: number;
+  machineNumber: number;
+  time: string;
+  totalIn: number;
+  totalOut: number;
+  observation: string;
+}
+
+export default function PromoterDashboard() {
+  const navigate = useNavigate();
+  const [promoterName] = useState('Carlos Ruiz');
+  const [shiftStart] = useState(new Date());
+  const [elapsedTime, setElapsedTime] = useState('00:00:00');
+
+  // RBAC: Role-Based Access Control
+  // Roles posibles: 'promotor' | 'jefe-de-sala'
+  // Este valor vendría normalmente del sistema de autenticación/login
+  // Por defecto: 'promotor' (bloque de contadores OCULTO)
+  // Para Jefe de Sala: cambiar a 'jefe-de-sala' (bloque de contadores VISIBLE)
+  const [userRole] = useState<'promotor' | 'jefe-de-sala'>('jefe-de-sala');
+
+  // Bases recibidas de la cajera
+  const [bases, setBases] = useState<Base[]>([
+    { id: 1, amount: 200000, time: '08:30', signature: 'firma1.png' },
+    { id: 2, amount: 150000, time: '11:00', signature: 'firma2.png' }
+  ]);
+
+  // Premios pagados
+  const [awards, setAwards] = useState<Award[]>([
+    { id: 1, machine: 5, amount: 50000, time: '09:15' },
+    { id: 2, machine: 12, amount: 80000, time: '10:30' },
+    { id: 3, machine: 8, amount: 65000, time: '11:45' },
+    { id: 4, machine: 15, amount: 45000, time: '13:20' }
+  ]);
+
+  const [showRegisterAwardModal, setShowRegisterAwardModal] = useState(false);
+  const [showCloseShiftModal, setShowCloseShiftModal] = useState(false);
+  const [showAddBaseModal, setShowAddBaseModal] = useState(false);
+  const [editingAward, setEditingAward] = useState<Award | null>(null);
+  const [editingBase, setEditingBase] = useState<Base | null>(null);
+  const [manualCashAmount, setManualCashAmount] = useState('');
+
+  // Machine counters
+  const [machineCounters, setMachineCounters] = useState<MachineCounter[]>([
+    { id: 1, machineNumber: 5, time: '09:30', totalIn: 850000, totalOut: 620000, observation: '' },
+    { id: 2, machineNumber: 12, time: '10:15', totalIn: 1200000, totalOut: 950000, observation: 'Máquina con buen rendimiento' },
+    { id: 3, machineNumber: 3, time: '11:00', totalIn: 450000, totalOut: 380000, observation: '' },
+  ]);
+  const [showRegisterCounterModal, setShowRegisterCounterModal] = useState(false);
+  const [editingCounter, setEditingCounter] = useState<MachineCounter | null>(null);
+
+  // Timer
+  useEffect(() => {
+    const interval = setInterval(() => {
+      const now = new Date();
+      const diff = now.getTime() - shiftStart.getTime();
+      const hours = Math.floor(diff / 3600000);
+      const minutes = Math.floor((diff % 3600000) / 60000);
+      const seconds = Math.floor((diff % 60000) / 1000);
+      setElapsedTime(
+        `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`
+      );
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [shiftStart]);
+
+  // Cálculos
+  const totalBases = bases.reduce((sum, base) => sum + base.amount, 0);
+  const totalAwards = awards.reduce((sum, award) => sum + award.amount, 0);
+  const expectedMoney = totalBases - totalAwards;
+  const manualCash = parseFloat(manualCashAmount) || 0;
+  const cashDifference = manualCashAmount ? manualCash - expectedMoney : 0;
+  const isCashBalanced = manualCashAmount ? Math.abs(cashDifference) < 1 : true;
+  const isPositive = expectedMoney >= 0;
+
+  const handleRegisterAward = (machine: number, amount: number, time: string) => {
+    if (editingAward) {
+      // Editar premio existente
+      setAwards(awards.map(award =>
+        award.id === editingAward.id
+          ? { ...award, machine, amount, time }
+          : award
+      ));
+      setEditingAward(null);
+    } else {
+      // Crear nuevo premio
+      const newAward: Award = {
+        id: Math.max(...awards.map(a => a.id), 0) + 1,
+        machine,
+        amount,
+        time
+      };
+      setAwards([...awards, newAward]);
+    }
+  };
+
+  const handleAddBase = (amount: number, time: string) => {
+    if (editingBase) {
+      // Editar base existente
+      setBases(bases.map(base =>
+        base.id === editingBase.id
+          ? { ...base, amount, time }
+          : base
+      ));
+      setEditingBase(null);
+    } else {
+      // Crear nueva base
+      const newBase: Base = {
+        id: Math.max(...bases.map(b => b.id), 0) + 1,
+        amount,
+        time,
+        signature: 'manual-signature.png'
+      };
+      setBases([...bases, newBase]);
+    }
+  };
+
+  const handleEditAward = (award: Award) => {
+    setEditingAward(award);
+    setShowRegisterAwardModal(true);
+  };
+
+  const handleEditBase = (base: Base) => {
+    setEditingBase(base);
+    setShowAddBaseModal(true);
+  };
+
+  const handleRegisterCounter = (machineNumber: number, totalIn: number, totalOut: number, observation: string) => {
+    const now = new Date();
+    const time = now.toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' });
+
+    if (editingCounter) {
+      // Editar contador existente
+      setMachineCounters(machineCounters.map(counter =>
+        counter.id === editingCounter.id
+          ? { ...counter, machineNumber, totalIn, totalOut, observation, time }
+          : counter
+      ));
+      setEditingCounter(null);
+    } else {
+      // Verificar si ya existe un registro para esa máquina
+      const existingCounter = machineCounters.find(c => c.machineNumber === machineNumber);
+
+      if (existingCounter) {
+        if (confirm(`Esta máquina (#${machineNumber}) ya tiene lectura del día. ¿Deseas actualizarla?`)) {
+          setMachineCounters(machineCounters.map(counter =>
+            counter.machineNumber === machineNumber
+              ? { ...counter, totalIn, totalOut, observation, time }
+              : counter
+          ));
+        }
+      } else {
+        // Crear nuevo contador
+        const newCounter: MachineCounter = {
+          id: Math.max(...machineCounters.map(c => c.id), 0) + 1,
+          machineNumber,
+          time,
+          totalIn,
+          totalOut,
+          observation
+        };
+        setMachineCounters([...machineCounters, newCounter]);
+      }
+    }
+  };
+
+  const handleEditCounter = (counter: MachineCounter) => {
+    setEditingCounter(counter);
+    setShowRegisterCounterModal(true);
+  };
+
+  // Ordenar contadores por número de máquina
+  const sortedCounters = [...machineCounters].sort((a, b) => a.machineNumber - b.machineNumber);
+
+  // Calcular última hora de lectura
+  const getLastReadingTime = () => {
+    if (machineCounters.length === 0) return 'N/A';
+    const times = machineCounters.map(c => c.time);
+    return times[times.length - 1];
+  };
+
+  return (
+    <div className="min-h-screen bg-black overflow-auto">
+      {/* Animated background */}
+      <div className="fixed inset-0 bg-gradient-to-br from-purple-950 via-black to-blue-950">
+        <div className="absolute top-0 left-1/4 w-96 h-96 bg-purple-600/10 rounded-full blur-3xl animate-pulse" />
+        <div className="absolute bottom-0 right-1/4 w-96 h-96 bg-blue-600/10 rounded-full blur-3xl animate-pulse" style={{ animationDelay: '1s' }} />
+        <div className="absolute top-1/2 left-1/2 w-96 h-96 bg-emerald-600/10 rounded-full blur-3xl animate-pulse" style={{ animationDelay: '2s' }} />
+      </div>
+
+      {/* Header */}
+      <header className="sticky top-0 z-50 backdrop-blur-2xl bg-black/60 border-b border-purple-500/20">
+        <div className="px-6 py-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-6">
+              <div className="flex items-center gap-3">
+                <div className="w-14 h-14 bg-gradient-to-br from-purple-600/30 to-blue-600/30 rounded-xl flex items-center justify-center border border-purple-400/30">
+                  <Wallet className="w-7 h-7 text-purple-400" />
+                </div>
+                <div>
+                  <h1 className="text-2xl text-purple-100 tracking-wide">Dashboard de Promotor</h1>
+                  <p className="text-purple-300/50 text-sm">Control de efectivo y premios</p>
+                </div>
+              </div>
+
+              <div className="h-12 w-px bg-purple-400/20" />
+
+              <div className="flex items-center gap-2">
+                <div className="w-10 h-10 bg-purple-600/20 rounded-lg flex items-center justify-center border border-purple-400/30">
+                  <Award className="w-5 h-5 text-purple-400" />
+                </div>
+                <div>
+                  <p className="text-purple-300/60 text-xs">Promotor</p>
+                  <p className="text-purple-100 font-medium">{promoterName}</p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <div className="w-10 h-10 bg-blue-600/20 rounded-lg flex items-center justify-center border border-blue-400/30">
+                  <Clock className="w-5 h-5 text-blue-400" />
+                </div>
+                <div>
+                  <p className="text-blue-300/60 text-xs">Tiempo de turno</p>
+                  <p className="text-blue-100 font-mono font-medium">{elapsedTime}</p>
+                </div>
+              </div>
+            </div>
+
+            <button
+              onClick={() => navigate('/')}
+              className="flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-red-600/80 to-red-700/80 hover:from-red-600 hover:to-red-700 text-white rounded-lg shadow-lg shadow-red-500/20 hover:shadow-red-500/40 transition-all duration-300"
+            >
+              <LogOut className="w-5 h-5" />
+              <span className="tracking-wide">Salir</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="relative z-10 p-6 max-w-[1600px] mx-auto">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {/* BLOQUE 1: Mis Bases Recibidas */}
+          <div className="relative backdrop-blur-xl bg-gradient-to-br from-black/50 via-emerald-950/20 to-black/50 border border-emerald-400/20 rounded-2xl overflow-hidden shadow-xl">
+            <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-emerald-400/40 to-transparent" />
+
+            <div className="p-6">
+              <div className="flex items-center justify-between mb-6">
+                <div className="flex items-center gap-3">
+                  <div className="w-12 h-12 bg-emerald-600/20 rounded-xl flex items-center justify-center border border-emerald-400/30">
+                    <TrendingUp className="w-6 h-6 text-emerald-400" />
+                  </div>
+                  <div>
+                    <h2 className="text-2xl text-emerald-100 tracking-wide">💰 Mis Bases Recibidas</h2>
+                    <p className="text-emerald-300/50 text-sm">Dinero que me ha entregado la cajera</p>
+                  </div>
+                </div>
+
+                <button
+                  onClick={() => setShowAddBaseModal(true)}
+                  className="flex items-center gap-2 px-4 py-2 bg-emerald-600/20 hover:bg-emerald-600/40 border border-emerald-400/30 hover:border-emerald-400/50 rounded-lg transition-all"
+                >
+                  <Plus className="w-4 h-4 text-emerald-400" />
+                  <span className="text-emerald-300 text-sm">Añadir Base</span>
+                </button>
+              </div>
+
+              {/* Tabla de bases */}
+              <div className="bg-black/40 rounded-lg border border-emerald-400/20 overflow-hidden mb-4">
+                <table className="w-full">
+                  <thead className="bg-emerald-600/10">
+                    <tr className="border-b border-emerald-400/20">
+                      <th className="px-4 py-3 text-left text-emerald-300/60 text-xs uppercase tracking-wider">Hora</th>
+                      <th className="px-4 py-3 text-right text-emerald-300/60 text-xs uppercase tracking-wider">Dinero Recibido</th>
+                      <th className="px-4 py-3 text-center text-emerald-300/60 text-xs uppercase tracking-wider">Estado</th>
+                      <th className="px-4 py-3 text-center text-emerald-300/60 text-xs uppercase tracking-wider">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {bases.map((base) => (
+                      <tr key={base.id} className="border-b border-emerald-400/10 hover:bg-emerald-400/5 transition-colors">
+                        <td className="px-4 py-3 text-emerald-200">{base.time}</td>
+                        <td className="px-4 py-3 text-right text-emerald-400 font-mono text-lg">{formatCOP(base.amount)}</td>
+                        <td className="px-4 py-3 text-center">
+                          <span className="inline-flex items-center gap-1 px-3 py-1 bg-emerald-600/20 rounded-full border border-emerald-400/30 text-emerald-300 text-xs">
+                            <CheckCircle className="w-3 h-3" />
+                            Firmada
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-center">
+                          <button
+                            onClick={() => handleEditBase(base)}
+                            className="p-2 bg-emerald-600/20 hover:bg-emerald-600/40 border border-emerald-400/30 rounded-lg transition-all"
+                          >
+                            <Edit2 className="w-4 h-4 text-emerald-400" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Total con animación */}
+              <div className="bg-gradient-to-r from-emerald-600/20 to-emerald-700/20 p-5 rounded-lg border border-emerald-400/30">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-emerald-300/80 text-sm">Total de dinero recibido:</span>
+                  <span className="text-3xl text-emerald-400 font-mono font-bold">{formatCOP(totalBases)}</span>
+                </div>
+                <div className="flex items-center gap-2 text-emerald-400/60 text-xs">
+                  <TrendingUp className="w-3 h-3" />
+                  <span>{bases.length} {bases.length === 1 ? 'base recibida' : 'bases recibidas'}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* BLOQUE 2: Registro de Premios Pagados */}
+          <div className="relative backdrop-blur-xl bg-gradient-to-br from-black/50 via-purple-950/20 to-black/50 border border-purple-400/20 rounded-2xl overflow-hidden shadow-xl">
+            <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-purple-400/40 to-transparent" />
+
+            <div className="p-6">
+              <div className="flex items-center justify-between mb-6">
+                <div className="flex items-center gap-3">
+                  <div className="w-12 h-12 bg-purple-600/20 rounded-xl flex items-center justify-center border border-purple-400/30">
+                    <Award className="w-6 h-6 text-purple-400" />
+                  </div>
+                  <div>
+                    <h2 className="text-2xl text-purple-100 tracking-wide">🎁 Premios Pagados</h2>
+                    <p className="text-purple-300/50 text-sm">Dinero que he entregado a clientes</p>
+                  </div>
+                </div>
+
+                <button
+                  onClick={() => {
+                    setEditingAward(null);
+                    setShowRegisterAwardModal(true);
+                  }}
+                  className="flex items-center gap-2 px-4 py-2 bg-purple-600/20 hover:bg-purple-600/40 border border-purple-400/30 hover:border-purple-400/50 rounded-lg transition-all"
+                >
+                  <Plus className="w-4 h-4 text-purple-400" />
+                  <span className="text-purple-300 text-sm">Registrar Premio</span>
+                </button>
+              </div>
+
+              {/* Tabla de premios */}
+              <div className="bg-black/40 rounded-lg border border-purple-400/20 overflow-hidden mb-4 max-h-80 overflow-y-auto">
+                <table className="w-full">
+                  <thead className="sticky top-0 bg-purple-600/10 backdrop-blur-sm">
+                    <tr className="border-b border-purple-400/20">
+                      <th className="px-4 py-3 text-left text-purple-300/60 text-xs uppercase tracking-wider">Hora</th>
+                      <th className="px-4 py-3 text-left text-purple-300/60 text-xs uppercase tracking-wider">Máquina</th>
+                      <th className="px-4 py-3 text-right text-purple-300/60 text-xs uppercase tracking-wider">Premio Pagado</th>
+                      <th className="px-4 py-3 text-center text-purple-300/60 text-xs uppercase tracking-wider">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {awards.map((award) => (
+                      <tr key={award.id} className="border-b border-purple-400/10 hover:bg-purple-400/5 transition-colors">
+                        <td className="px-4 py-3 text-purple-200">{award.time}</td>
+                        <td className="px-4 py-3 text-purple-200">Máquina #{award.machine}</td>
+                        <td className="px-4 py-3 text-right text-purple-400 font-mono text-lg">{formatCOP(award.amount)}</td>
+                        <td className="px-4 py-3 text-center">
+                          <button
+                            onClick={() => handleEditAward(award)}
+                            className="p-2 bg-purple-600/20 hover:bg-purple-600/40 border border-purple-400/30 rounded-lg transition-all"
+                          >
+                            <Edit2 className="w-4 h-4 text-purple-400" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Total */}
+              <div className="bg-gradient-to-r from-purple-600/20 to-purple-700/20 p-4 rounded-lg border border-purple-400/30">
+                <div className="flex items-center justify-between">
+                  <span className="text-purple-300/80 text-sm">Total de premios pagados:</span>
+                  <span className="text-2xl text-purple-400 font-mono font-bold">{formatCOP(totalAwards)}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* BLOQUE 3: Mi Dinero en Canguro */}
+          <div className="relative backdrop-blur-xl bg-gradient-to-br from-black/50 via-blue-950/20 to-black/50 border border-blue-400/20 rounded-2xl overflow-hidden shadow-xl">
+            <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-blue-400/40 to-transparent" />
+
+            <div className="p-6">
+              <div className="flex items-center gap-3 mb-6">
+                <div className="w-12 h-12 bg-blue-600/20 rounded-xl flex items-center justify-center border border-blue-400/30">
+                  <Wallet className="w-6 h-6 text-blue-400" />
+                </div>
+                <div>
+                  <h2 className="text-2xl text-blue-100 tracking-wide">👝 Mi Dinero en Canguro</h2>
+                  <p className="text-blue-300/50 text-sm">Efectivo que tengo ahora mismo</p>
+                </div>
+              </div>
+
+              {/* Cálculo automático */}
+              <div className="space-y-4 mb-6">
+                <div className="bg-black/40 p-4 rounded-lg border border-blue-400/20">
+                  <p className="text-blue-300/80 text-sm mb-3">📊 Cálculo automático (lo que deberías tener):</p>
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-blue-300/60 text-sm">💰 Dinero recibido (bases)</span>
+                    <span className="text-blue-400 font-mono text-lg">{formatCOP(totalBases)}</span>
+                  </div>
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-blue-300/60 text-sm">🎁 Dinero entregado (premios)</span>
+                    <span className="text-blue-400 font-mono text-lg">- {formatCOP(totalAwards)}</span>
+                  </div>
+                  <div className="h-px bg-blue-400/20 my-3" />
+                  <div className="flex items-center justify-between">
+                    <span className="text-blue-300/80 font-medium">= Deberías tener</span>
+                    <span className={`text-3xl font-mono font-bold ${isPositive ? 'text-blue-400' : 'text-red-400'}`}>
+                      {formatCOP(expectedMoney)}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Dinero real en canguro */}
+                <div className="bg-black/40 p-4 rounded-lg border border-blue-400/20">
+                  <label className="block text-blue-300/80 text-sm mb-3">
+                    👝 ¿Cuánto dinero tienes REALMENTE en tu canguro?
+                  </label>
+                  <p className="text-blue-400/60 text-xs mb-3">
+                    Cuenta todo el dinero físico que tienes y escríbelo aquí
+                  </p>
+                  <input
+                    type="number"
+                    min="0"
+                    value={manualCashAmount}
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      if (value === '' || parseInt(value) >= 0) {
+                        setManualCashAmount(value);
+                      }
+                    }}
+                    placeholder="Escribe el dinero que contaste"
+                    className="w-full px-4 py-3 bg-black/60 border border-blue-400/30 rounded-lg text-white text-xl font-mono placeholder:text-gray-600 focus:outline-none focus:border-blue-400/60 transition-all"
+                  />
+                  {manualCashAmount && parseFloat(manualCashAmount) >= 0 && (
+                    <p className="text-blue-400/60 text-sm mt-2">
+                      Tienes: {formatCOP(parseFloat(manualCashAmount))}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {/* Indicador de estado */}
+              {manualCashAmount ? (
+                <div className={`p-5 rounded-lg border-2 ${
+                  isCashBalanced ? 'bg-emerald-600/10 border-emerald-400/30' :
+                  cashDifference > 0 ? 'bg-yellow-600/10 border-yellow-400/30' :
+                  'bg-red-600/10 border-red-400/30'
+                }`}>
+                  <div className="flex items-center gap-3">
+                    {isCashBalanced ? (
+                      <CheckCircle className="w-8 h-8 text-emerald-400" />
+                    ) : (
+                      <AlertCircle className="w-8 h-8 text-yellow-400" />
+                    )}
+                    <div className="flex-1">
+                      <p className={`text-lg font-medium mb-1 ${
+                        isCashBalanced ? 'text-emerald-300' :
+                        cashDifference > 0 ? 'text-yellow-300' :
+                        'text-red-300'
+                      }`}>
+                        {isCashBalanced ? '✓ Perfecto, tu canguro cuadra exacto' :
+                         cashDifference > 0 ? '⚠️ Tienes dinero de más en el canguro' :
+                         '⚠️ Te falta dinero en el canguro'}
+                      </p>
+                      <p className={`text-sm ${
+                        isCashBalanced ? 'text-emerald-400/60' :
+                        cashDifference > 0 ? 'text-yellow-400/60' :
+                        'text-red-400/60'
+                      }`}>
+                        {isCashBalanced
+                          ? 'El dinero físico coincide con lo que deberías tener'
+                          : `Diferencia: ${formatCOP(Math.abs(cashDifference))} ${cashDifference > 0 ? 'sobrante' : 'faltante'}`}
+                      </p>
+                    </div>
+                    {!isCashBalanced && (
+                      <div className="text-right">
+                        <p className={`text-3xl font-mono ${cashDifference > 0 ? 'text-yellow-400' : 'text-red-400'}`}>
+                          {cashDifference > 0 ? '+' : ''}{formatCOP(Math.abs(cashDifference))}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className={`p-5 rounded-lg border-2 ${isPositive ? 'bg-blue-600/10 border-blue-400/30' : 'bg-red-600/10 border-red-400/30'}`}>
+                  <div className="flex items-center gap-3">
+                    {isPositive ? (
+                      <CheckCircle className="w-8 h-8 text-blue-400" />
+                    ) : (
+                      <AlertCircle className="w-8 h-8 text-red-400" />
+                    )}
+                    <div>
+                      <p className={`text-lg font-medium ${isPositive ? 'text-blue-300' : 'text-red-300'}`}>
+                        {isPositive ? '💡 Cuenta el dinero de tu canguro' : '⚠️ Alerta: Pagaste más de lo que recibiste'}
+                      </p>
+                      <p className={`text-sm ${isPositive ? 'text-blue-400/60' : 'text-red-400/60'}`}>
+                        {isPositive
+                          ? 'Escribe cuánto dinero físico tienes para verificar que todo cuadre'
+                          : 'Contacta a la cajera, puede que falte registrar una base'}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* BLOQUE 4: Cuadre de Turno con Cajera */}
+          <div className="relative backdrop-blur-xl bg-gradient-to-br from-black/50 via-fuchsia-950/20 to-black/50 border border-fuchsia-400/20 rounded-2xl overflow-hidden shadow-xl">
+            <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-fuchsia-400/40 to-transparent" />
+
+            <div className="p-6">
+              <div className="flex items-center gap-3 mb-6">
+                <div className="w-12 h-12 bg-fuchsia-600/20 rounded-xl flex items-center justify-center border border-fuchsia-400/30">
+                  <Calculator className="w-6 h-6 text-fuchsia-400" />
+                </div>
+                <div>
+                  <h2 className="text-2xl text-fuchsia-100 tracking-wide">📊 Cuadre de Turno</h2>
+                  <p className="text-fuchsia-300/50 text-sm">Cerrar turno y entregar dinero a la cajera</p>
+                </div>
+              </div>
+
+              {/* Información del cuadre */}
+              <div className="bg-black/40 p-5 rounded-lg border border-fuchsia-400/20 mb-6">
+                <h3 className="text-fuchsia-200 mb-4">💡 ¿Cuánto dinero debo devolver?</h3>
+
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between p-3 bg-emerald-600/10 rounded border border-emerald-400/20">
+                    <span className="text-emerald-300/80">💰 Dinero que recibí</span>
+                    <span className="text-emerald-400 font-mono text-lg">{formatCOP(totalBases)}</span>
+                  </div>
+
+                  <div className="flex items-center justify-between p-3 bg-purple-600/10 rounded border border-purple-400/20">
+                    <span className="text-purple-300/80">🎁 Premios que pagué</span>
+                    <span className="text-purple-400 font-mono text-lg">{formatCOP(totalAwards)}</span>
+                  </div>
+
+                  <div className="h-px bg-fuchsia-400/20" />
+
+                  <div className="flex items-center justify-between p-4 bg-gradient-to-r from-fuchsia-600/20 to-fuchsia-700/20 rounded-lg border border-fuchsia-400/30">
+                    <span className="text-fuchsia-300 font-medium">↩️ Debo devolver a la cajera</span>
+                    <span className="text-3xl text-fuchsia-400 font-mono font-bold">{formatCOP(expectedMoney)}</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Botón de cerrar turno */}
+              <button
+                onClick={() => setShowCloseShiftModal(true)}
+                className="w-full flex items-center justify-center gap-3 px-6 py-4 bg-gradient-to-r from-fuchsia-600/80 to-fuchsia-700/80 hover:from-fuchsia-600 hover:to-fuchsia-700 text-white rounded-lg shadow-lg shadow-fuchsia-500/20 hover:shadow-fuchsia-500/40 transition-all duration-300 text-lg"
+              >
+                <FileCheck className="w-6 h-6" />
+                <span className="tracking-wide font-medium">Cerrar Turno y Entregar Dinero</span>
+              </button>
+
+              <p className="text-fuchsia-400/60 text-xs text-center mt-3">
+                Al cerrar el turno deberás firmar digitalmente la entrega del dinero
+              </p>
+            </div>
+          </div>
+
+          {/* BLOQUE 5: Control de Contadores de Máquinas - SOLO VISIBLE PARA JEFE DE SALA */}
+          {userRole === 'jefe-de-sala' && (
+          <div className="relative backdrop-blur-xl bg-gradient-to-br from-black/50 via-cyan-950/20 to-black/50 border border-cyan-400/20 rounded-2xl overflow-hidden shadow-xl lg:col-span-2">
+            <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-cyan-400/40 to-transparent" />
+
+            <div className="p-6">
+              <div className="flex items-center justify-between mb-6">
+                <div className="flex items-center gap-3">
+                  <div className="w-12 h-12 bg-cyan-600/20 rounded-xl flex items-center justify-center border border-cyan-400/30">
+                    <Activity className="w-6 h-6 text-cyan-400" />
+                  </div>
+                  <div>
+                    <h2 className="text-2xl text-cyan-100 tracking-wide">🎰 Control de Contadores de Máquinas</h2>
+                    <p className="text-cyan-300/50 text-sm">Exclusivo para Jefe de Sala</p>
+                  </div>
+                </div>
+
+                <button
+                  onClick={() => {
+                    setEditingCounter(null);
+                    setShowRegisterCounterModal(true);
+                  }}
+                  className="flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-cyan-600/80 to-cyan-700/80 hover:from-cyan-600 hover:to-cyan-700 text-white rounded-lg shadow-lg shadow-cyan-500/20 hover:shadow-cyan-500/40 transition-all duration-300"
+                >
+                  <Plus className="w-5 h-5" />
+                  <span className="tracking-wide">Registrar Contador</span>
+                </button>
+              </div>
+
+              {/* Indicadores superiores */}
+              <div className="grid grid-cols-2 gap-4 mb-6">
+                <div className="bg-black/40 p-4 rounded-lg border border-cyan-400/20">
+                  <p className="text-cyan-300/60 text-xs mb-1">Máquinas Registradas</p>
+                  <p className="text-3xl text-cyan-400 font-mono">{machineCounters.length}/30</p>
+                </div>
+                <div className="bg-black/40 p-4 rounded-lg border border-cyan-400/20">
+                  <p className="text-cyan-300/60 text-xs mb-1">Hora de Última Lectura</p>
+                  <p className="text-3xl text-cyan-400 font-mono">{getLastReadingTime()}</p>
+                </div>
+              </div>
+
+              {/* Tabla de contadores */}
+              <div className="bg-black/40 rounded-lg border border-cyan-400/20 overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full">
+                    <thead className="bg-cyan-600/10">
+                      <tr className="border-b border-cyan-400/20">
+                        <th className="px-4 py-3 text-left text-cyan-300/60 text-xs uppercase tracking-wider">Máquina</th>
+                        <th className="px-4 py-3 text-left text-cyan-300/60 text-xs uppercase tracking-wider">Hora</th>
+                        <th className="px-4 py-3 text-right text-cyan-300/60 text-xs uppercase tracking-wider">Total IN</th>
+                        <th className="px-4 py-3 text-right text-cyan-300/60 text-xs uppercase tracking-wider">Total OUT</th>
+                        <th className="px-4 py-3 text-left text-cyan-300/60 text-xs uppercase tracking-wider">Observación</th>
+                        <th className="px-4 py-3 text-center text-cyan-300/60 text-xs uppercase tracking-wider">Editar</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {sortedCounters.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="px-4 py-8 text-center text-cyan-400/40">
+                            No hay contadores registrados. Haz clic en "Registrar Contador" para comenzar.
+                          </td>
+                        </tr>
+                      ) : (
+                        sortedCounters.map((counter) => {
+                          const profit = counter.totalIn - counter.totalOut;
+                          const isProfitable = profit > 0;
+
+                          return (
+                            <tr key={counter.id} className="border-b border-cyan-400/10 hover:bg-cyan-400/5 transition-colors">
+                              <td className="px-4 py-3">
+                                <span className="inline-flex items-center justify-center w-10 h-10 bg-cyan-600/20 rounded-lg border border-cyan-400/30 text-cyan-300 font-bold">
+                                  #{counter.machineNumber}
+                                </span>
+                              </td>
+                              <td className="px-4 py-3 text-cyan-200">{counter.time}</td>
+                              <td className="px-4 py-3 text-right">
+                                <span className="text-emerald-400 font-mono text-lg">{formatCOP(counter.totalIn)}</span>
+                              </td>
+                              <td className="px-4 py-3 text-right">
+                                <span className="text-purple-400 font-mono text-lg">{formatCOP(counter.totalOut)}</span>
+                              </td>
+                              <td className="px-4 py-3">
+                                {counter.observation ? (
+                                  <span className="text-cyan-200 text-sm">{counter.observation}</span>
+                                ) : (
+                                  <span className="text-cyan-400/30 text-sm italic">Sin observación</span>
+                                )}
+                              </td>
+                              <td className="px-4 py-3 text-center">
+                                <button
+                                  onClick={() => handleEditCounter(counter)}
+                                  className="p-2 bg-cyan-600/20 hover:bg-cyan-600/40 border border-cyan-400/30 rounded-lg transition-all"
+                                >
+                                  <Edit2 className="w-4 h-4 text-cyan-400" />
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Totales */}
+              {machineCounters.length > 0 && (
+                <div className="mt-6 grid grid-cols-3 gap-4">
+                  <div className="bg-gradient-to-r from-emerald-600/20 to-emerald-700/20 p-4 rounded-lg border border-emerald-400/30">
+                    <p className="text-emerald-300/60 text-xs mb-1">Total IN</p>
+                    <p className="text-2xl text-emerald-400 font-mono">
+                      {formatCOP(sortedCounters.reduce((sum, c) => sum + c.totalIn, 0))}
+                    </p>
+                  </div>
+                  <div className="bg-gradient-to-r from-purple-600/20 to-purple-700/20 p-4 rounded-lg border border-purple-400/30">
+                    <p className="text-purple-300/60 text-xs mb-1">Total OUT</p>
+                    <p className="text-2xl text-purple-400 font-mono">
+                      {formatCOP(sortedCounters.reduce((sum, c) => sum + c.totalOut, 0))}
+                    </p>
+                  </div>
+                  <div className="bg-gradient-to-r from-cyan-600/20 to-cyan-700/20 p-4 rounded-lg border border-cyan-400/30">
+                    <p className="text-cyan-300/60 text-xs mb-1">Beneficio Neto</p>
+                    <p className="text-2xl text-cyan-400 font-mono">
+                      {formatCOP(sortedCounters.reduce((sum, c) => sum + (c.totalIn - c.totalOut), 0))}
+                    </p>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+          )}
+        </div>
+      </main>
+
+      {/* Modales */}
+      {showRegisterAwardModal && (
+        <RegisterAwardModal
+          onClose={() => {
+            setShowRegisterAwardModal(false);
+            setEditingAward(null);
+          }}
+          onRegister={handleRegisterAward}
+          editingAward={editingAward}
+        />
+      )}
+
+      {showCloseShiftModal && (
+        <CloseShiftModal
+          totalBases={totalBases}
+          totalAwards={totalAwards}
+          shouldReturn={expectedMoney}
+          onClose={() => setShowCloseShiftModal(false)}
+        />
+      )}
+
+      {showAddBaseModal && (
+        <AddBaseModal
+          onClose={() => {
+            setShowAddBaseModal(false);
+            setEditingBase(null);
+          }}
+          onAdd={handleAddBase}
+          editingBase={editingBase}
+        />
+      )}
+
+      {/* Register Counter Modal */}
+      {showRegisterCounterModal && (
+        <RegisterCounterModal
+          onClose={() => {
+            setShowRegisterCounterModal(false);
+            setEditingCounter(null);
+          }}
+          onRegister={handleRegisterCounter}
+          editingCounter={editingCounter}
+        />
+      )}
+    </div>
+  );
+}
+
+// Modal para registrar/editar contador
+function RegisterCounterModal({
+  onClose,
+  onRegister,
+  editingCounter
+}: {
+  onClose: () => void;
+  onRegister: (machineNumber: number, totalIn: number, totalOut: number, observation: string) => void;
+  editingCounter: MachineCounter | null;
+}) {
+  const [machineNumber, setMachineNumber] = useState(editingCounter?.machineNumber.toString() || '');
+  const [totalIn, setTotalIn] = useState(editingCounter?.totalIn.toString() || '');
+  const [totalOut, setTotalOut] = useState(editingCounter?.totalOut.toString() || '');
+  const [observation, setObservation] = useState(editingCounter?.observation || '');
+
+  const handleSubmit = () => {
+    const machine = parseInt(machineNumber);
+    const inValue = parseFloat(totalIn);
+    const outValue = parseFloat(totalOut);
+
+    if (machine > 0 && inValue >= 0 && outValue >= 0) {
+      onRegister(machine, inValue, outValue, observation);
+      onClose();
+    }
+  };
+
+  const isValid = machineNumber && parseInt(machineNumber) > 0 && totalIn && parseFloat(totalIn) >= 0 && totalOut && parseFloat(totalOut) >= 0;
+
+  return (
+    <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-6">
+      <div className="relative w-full max-w-md bg-gradient-to-br from-black/90 via-cyan-950/40 to-black/90 border border-cyan-400/30 rounded-2xl shadow-2xl">
+        <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-cyan-400/40 to-transparent" />
+
+        <div className="p-6">
+          <div className="flex items-center justify-between mb-6">
+            <div>
+              <h2 className="text-xl text-cyan-100 tracking-wide">
+                {editingCounter ? 'Editar Contador' : 'Registrar Contador'}
+              </h2>
+              <p className="text-cyan-300/50 text-sm">Control de máquinas</p>
+            </div>
+            <button
+              onClick={onClose}
+              className="w-8 h-8 bg-red-600/20 hover:bg-red-600/40 border border-red-400/30 rounded-lg flex items-center justify-center transition-all"
+            >
+              <X className="w-4 h-4 text-red-400" />
+            </button>
+          </div>
+
+          <div className="space-y-4">
+            {/* Número de máquina */}
+            <div>
+              <label className="block text-cyan-300/60 text-sm mb-2">Número de Máquina *</label>
+              <input
+                type="number"
+                min="1"
+                value={machineNumber}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === '' || parseInt(val) > 0) {
+                    setMachineNumber(val);
+                  }
+                }}
+                placeholder="Ej: 15"
+                className="w-full px-4 py-3 bg-black/60 border border-cyan-400/30 rounded-lg text-white placeholder:text-gray-600 focus:outline-none focus:border-cyan-400/60 transition-all"
+              />
+            </div>
+
+            {/* Total IN */}
+            <div>
+              <label className="block text-cyan-300/60 text-sm mb-2">Total IN *</label>
+              <input
+                type="number"
+                min="0"
+                value={totalIn}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === '' || parseFloat(val) >= 0) {
+                    setTotalIn(val);
+                  }
+                }}
+                placeholder="0"
+                className="w-full px-4 py-3 bg-black/60 border border-cyan-400/30 rounded-lg text-white placeholder:text-gray-600 focus:outline-none focus:border-cyan-400/60 transition-all"
+              />
+              {totalIn && parseFloat(totalIn) >= 0 && (
+                <p className="text-emerald-400/60 text-xs mt-1">
+                  {formatCOP(parseFloat(totalIn))}
+                </p>
+              )}
+            </div>
+
+            {/* Total OUT */}
+            <div>
+              <label className="block text-cyan-300/60 text-sm mb-2">Total OUT *</label>
+              <input
+                type="number"
+                min="0"
+                value={totalOut}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === '' || parseFloat(val) >= 0) {
+                    setTotalOut(val);
+                  }
+                }}
+                placeholder="0"
+                className="w-full px-4 py-3 bg-black/60 border border-cyan-400/30 rounded-lg text-white placeholder:text-gray-600 focus:outline-none focus:border-cyan-400/60 transition-all"
+              />
+              {totalOut && parseFloat(totalOut) >= 0 && (
+                <p className="text-purple-400/60 text-xs mt-1">
+                  {formatCOP(parseFloat(totalOut))}
+                </p>
+              )}
+            </div>
+
+            {/* Beneficio calculado */}
+            {totalIn && totalOut && parseFloat(totalIn) >= 0 && parseFloat(totalOut) >= 0 && (
+              <div className="bg-cyan-600/10 p-3 rounded-lg border border-cyan-400/20">
+                <p className="text-cyan-300/60 text-xs mb-1">Beneficio Neto</p>
+                <p className="text-2xl text-cyan-400 font-mono">
+                  {formatCOP(parseFloat(totalIn) - parseFloat(totalOut))}
+                </p>
+              </div>
+            )}
+
+            {/* Observación opcional */}
+            <div>
+              <label className="block text-cyan-300/60 text-sm mb-2">Observación (opcional)</label>
+              <textarea
+                value={observation}
+                onChange={(e) => setObservation(e.target.value)}
+                placeholder="Ej: Máquina con buen rendimiento"
+                className="w-full px-4 py-3 bg-black/60 border border-cyan-400/30 rounded-lg text-white placeholder:text-gray-600 focus:outline-none focus:border-cyan-400/60 transition-all resize-none"
+                rows={3}
+              />
+            </div>
+          </div>
+
+          <div className="flex gap-3 mt-6">
+            <button
+              onClick={onClose}
+              className="flex-1 px-4 py-3 bg-black/60 hover:bg-black/80 border border-cyan-400/20 hover:border-cyan-400/40 text-cyan-200 rounded-lg transition-all"
+            >
+              Cancelar
+            </button>
+            <button
+              onClick={handleSubmit}
+              disabled={!isValid}
+              className="flex-1 px-4 py-3 bg-gradient-to-r from-cyan-600/80 to-cyan-700/80 hover:from-cyan-600 hover:to-cyan-700 disabled:from-gray-600/40 disabled:to-gray-700/40 disabled:cursor-not-allowed text-white rounded-lg transition-all flex items-center justify-center gap-2"
+            >
+              <CheckCircle className="w-5 h-5" />
+              {editingCounter ? 'Actualizar' : 'Registrar'}
+            </button>
+          </div>
+
+          <p className="text-cyan-400/40 text-xs text-center mt-4">
+            * La hora se registrará automáticamente
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
