@@ -2,15 +2,13 @@ services:
   - type: web
     name: casino-erp-api
     runtime: docker
-    dockerfilePath: ./apps/api/Dockerfile
-    dockerContext: ./apps/api
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
     plan: free
     healthCheckPath: /health
     envVars:
       - key: ENVIRONMENT
         value: production
-      - key: PYTHONPATH
-        value: src
       - key: JWT_SECRET_KEY
         generateValue: true
       - key: JWT_ALGORITHM
