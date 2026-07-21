@@ -1,33 +1,40 @@
-import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router';
-import { Mail, Lock, Shield } from 'lucide-react';
-import { ImageWithFallback } from '../components/figma/ImageWithFallback';
-import CasinoLogo from '../components/CasinoLogo';
-import { getStoredSession, loginWithCredentials, registerAccount } from '../services/auth';
+import { useEffect, useState } from "react";
+import { useNavigate } from "react-router";
+import { Mail, Lock, Shield } from "lucide-react";
+import { ImageWithFallback } from "../components/figma/ImageWithFallback";
+import CasinoLogo from "../components/CasinoLogo";
+import {
+  getStoredSession,
+  loginWithCredentials,
+  registerAccount,
+} from "../services/auth";
 
-type AuthMode = 'login' | 'register';
+type AuthMode = "login" | "register";
 
 export default function Login() {
   const navigate = useNavigate();
   const [formData, setFormData] = useState({
-    username: '',
-    password: '',
+    username: "",
+    password: "",
   });
   const [registerData, setRegisterData] = useState({
-    username: '',
-    email: '',
-    password: '',
-    confirmPassword: '',
-    role: 'cashier',
+    username: "",
+    email: "",
+    password: "",
+    confirmPassword: "",
+    role: "cashier",
   });
-  const [mode, setMode] = useState<AuthMode>('login');
-  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [mode, setMode] = useState<AuthMode>("login");
+  const [feedback, setFeedback] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     const session = getStoredSession();
     if (session) {
-      navigate('/' + session.role, { replace: true });
+      navigate("/" + session.role, { replace: true });
     }
   }, [navigate]);
 
@@ -37,27 +44,30 @@ export default function Login() {
     setIsSubmitting(true);
 
     try {
-      const session = await loginWithCredentials(formData.username.trim(), formData.password);
-      if (session.role === 'admin') {
-        navigate('/admin', { replace: true });
+      const session = await loginWithCredentials(
+        formData.username.trim(),
+        formData.password,
+      );
+      if (session.role === "admin") {
+        navigate("/admin", { replace: true });
         return;
       }
 
-      if (session.role === 'cashier') {
-        navigate('/cashier', { replace: true });
+      if (session.role === "cashier") {
+        navigate("/cashier", { replace: true });
         return;
       }
 
-      if (session.role === 'promoter' || session.role === 'jefe-de-sala') {
-        navigate('/promoter', { replace: true });
+      if (session.role === "promoter" || session.role === "jefe-de-sala") {
+        navigate("/promoter", { replace: true });
         return;
       }
 
-      navigate('/cashier', { replace: true });
+      navigate("/cashier", { replace: true });
     } catch (err) {
       setFeedback({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'No se pudo iniciar sesión',
+        type: "error",
+        text: err instanceof Error ? err.message : "No se pudo iniciar sesión",
       });
     } finally {
       setIsSubmitting(false);
@@ -69,7 +79,7 @@ export default function Login() {
     setFeedback(null);
 
     if (registerData.password !== registerData.confirmPassword) {
-      setFeedback({ type: 'error', text: 'Las contraseñas no coinciden.' });
+      setFeedback({ type: "error", text: "Las contraseñas no coinciden." });
       return;
     }
 
@@ -84,20 +94,29 @@ export default function Login() {
       });
 
       setFeedback({
-        type: 'success',
-        text: 'Cuenta creada correctamente. Redirigiendo al inicio de sesión...',
+        type: "success",
+        text: "Cuenta creada correctamente. Redirigiendo al inicio de sesión...",
       });
-      setFormData((prev) => ({ ...prev, username: registerData.username.trim() }));
-      setRegisterData({ username: '', email: '', password: '', confirmPassword: '', role: 'cashier' });
+      setFormData((prev) => ({
+        ...prev,
+        username: registerData.username.trim(),
+      }));
+      setRegisterData({
+        username: "",
+        email: "",
+        password: "",
+        confirmPassword: "",
+        role: "cashier",
+      });
 
       window.setTimeout(() => {
-        setMode('login');
+        setMode("login");
         setFeedback(null);
       }, 1400);
     } catch (err) {
       setFeedback({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'No se pudo crear la cuenta',
+        type: "error",
+        text: err instanceof Error ? err.message : "No se pudo crear la cuenta",
       });
     } finally {
       setIsSubmitting(false);
@@ -111,7 +130,9 @@ export default function Login() {
     });
   };
 
-  const handleRegisterChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
+  const handleRegisterChange = (
+    e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>,
+  ) => {
     setRegisterData({
       ...registerData,
       [e.target.name]: e.target.value,
@@ -123,8 +144,14 @@ export default function Login() {
       <div className="absolute inset-0">
         <div className="absolute inset-0 bg-gradient-to-br from-purple-950 via-black to-emerald-950" />
         <div className="absolute top-0 left-1/4 h-72 w-72 rounded-full bg-purple-600/20 blur-3xl animate-pulse" />
-        <div className="absolute bottom-0 right-1/4 h-72 w-72 rounded-full bg-emerald-600/20 blur-3xl animate-pulse" style={{ animationDelay: '1s' }} />
-        <div className="absolute left-1/2 top-1/2 h-[32rem] w-[32rem] -translate-x-1/2 -translate-y-1/2 rounded-full bg-fuchsia-600/10 blur-3xl animate-pulse" style={{ animationDelay: '2s' }} />
+        <div
+          className="absolute bottom-0 right-1/4 h-72 w-72 rounded-full bg-emerald-600/20 blur-3xl animate-pulse"
+          style={{ animationDelay: "1s" }}
+        />
+        <div
+          className="absolute left-1/2 top-1/2 h-[32rem] w-[32rem] -translate-x-1/2 -translate-y-1/2 rounded-full bg-fuchsia-600/10 blur-3xl animate-pulse"
+          style={{ animationDelay: "2s" }}
+        />
       </div>
 
       <div className="absolute inset-0">
@@ -138,18 +165,23 @@ export default function Login() {
 
       <div className="relative z-10 flex min-h-screen items-center justify-center px-3 py-4 sm:px-6 sm:py-6 lg:px-8">
         <div className="relative w-full max-w-6xl overflow-hidden rounded-[2rem] border border-purple-400/20 bg-gradient-to-br from-black/70 via-purple-950/20 to-black/70 shadow-2xl shadow-black/50 backdrop-blur-3xl">
-          <div className="absolute inset-0 bg-gradient-to-r from-purple-500/10 via-transparent to-emerald-500/10" />
+          <div className="absolute inset-0 bg-gradient-to-r from-purple-500/10 via-transparent to-emerald-500/10 pointer-events-none" />
           <div className="grid lg:grid-cols-[1.05fr_0.95fr]">
             <div className="flex flex-col justify-center p-6 sm:p-8 lg:p-10">
               <div className="mx-auto flex w-full max-w-xl flex-col items-center text-center">
                 <div className="relative mb-6 sm:mb-8">
-                  <div className="absolute inset-0 rounded-full bg-gradient-to-r from-purple-500 via-emerald-500 to-red-500 blur-3xl opacity-30 animate-pulse" style={{ animationDuration: '3s' }} />
+                  <div
+                    className="absolute inset-0 rounded-full bg-gradient-to-r from-purple-500 via-emerald-500 to-red-500 blur-3xl opacity-30 animate-pulse"
+                    style={{ animationDuration: "3s" }}
+                  />
                   <CasinoLogo className="relative h-24 w-48 drop-shadow-[0_0_25px_rgba(168,85,247,0.5)] sm:h-28 sm:w-56" />
                 </div>
 
                 <div className="flex flex-col items-center gap-3">
                   <div className="flex items-center gap-3">
-                    <span className="text-sm uppercase tracking-[0.25em] text-emerald-300/60 font-light">ERP</span>
+                    <span className="text-sm uppercase tracking-[0.25em] text-emerald-300/60 font-light">
+                      ERP
+                    </span>
                     <h1 className="text-[2.2rem] sm:text-[2.75rem] tracking-[0.15em] bg-gradient-to-r from-purple-200 via-fuchsia-100 to-emerald-200 bg-clip-text text-transparent drop-shadow-[0_0_15px_rgba(168,85,247,0.4)] font-light">
                       C<span className="text-emerald-200">A</span>SINO
                     </h1>
@@ -165,9 +197,12 @@ export default function Login() {
                 </div>
 
                 <div className="mt-8 w-full rounded-2xl border border-purple-400/20 bg-black/30 p-4 text-left text-sm text-purple-100/70 sm:p-5">
-                  <p className="font-medium text-purple-100">Acceso seguro para cada rol del casino</p>
+                  <p className="font-medium text-purple-100">
+                    Acceso seguro para cada rol del casino
+                  </p>
                   <p className="mt-2 leading-6 text-purple-200/60">
-                    Administra operaciones, cierres, inventario y turnos desde una sola experiencia con controles de acceso real.
+                    Administra operaciones, cierres, inventario y turnos desde
+                    una sola experiencia con controles de acceso real.
                   </p>
                 </div>
               </div>
@@ -179,35 +214,40 @@ export default function Login() {
                   <button
                     type="button"
                     onClick={() => {
-                      setMode('login');
+                      setMode("login");
                       setFeedback(null);
                     }}
-                    className={`flex-1 rounded-xl px-4 py-3 text-sm font-medium transition-all ${mode === 'login' ? 'bg-gradient-to-r from-purple-600/80 to-emerald-600/80 text-white shadow-lg shadow-purple-500/20' : 'text-purple-200/70 hover:text-white'}`}
+                    className={`flex-1 rounded-xl px-4 py-3 text-sm font-medium transition-all ${mode === "login" ? "bg-gradient-to-r from-purple-600/80 to-emerald-600/80 text-white shadow-lg shadow-purple-500/20" : "text-purple-200/70 hover:text-white"}`}
                   >
                     Iniciar sesión
                   </button>
                   <button
                     type="button"
                     onClick={() => {
-                      setMode('register');
+                      setMode("register");
                       setFeedback(null);
                     }}
-                    className={`flex-1 rounded-xl px-4 py-3 text-sm font-medium transition-all ${mode === 'register' ? 'bg-gradient-to-r from-purple-600/80 to-emerald-600/80 text-white shadow-lg shadow-purple-500/20' : 'text-purple-200/70 hover:text-white'}`}
+                    className={`flex-1 rounded-xl px-4 py-3 text-sm font-medium transition-all ${mode === "register" ? "bg-gradient-to-r from-purple-600/80 to-emerald-600/80 text-white shadow-lg shadow-purple-500/20" : "text-purple-200/70 hover:text-white"}`}
                   >
                     Crear cuenta
                   </button>
                 </div>
 
                 {feedback && (
-                  <div className={`mb-4 rounded-xl border px-4 py-3 text-sm ${feedback.type === 'success' ? 'border-emerald-400/40 bg-emerald-500/10 text-emerald-200' : 'border-red-400/40 bg-red-500/10 text-red-200'}`}>
+                  <div
+                    className={`mb-4 rounded-xl border px-4 py-3 text-sm ${feedback.type === "success" ? "border-emerald-400/40 bg-emerald-500/10 text-emerald-200" : "border-red-400/40 bg-red-500/10 text-red-200"}`}
+                  >
                     {feedback.text}
                   </div>
                 )}
 
-                {mode === 'login' ? (
+                {mode === "login" ? (
                   <form onSubmit={handleSubmit} className="space-y-5">
                     <div className="space-y-2.5">
-                      <label htmlFor="username" className="ml-1 block text-sm font-light tracking-wide text-purple-100/70">
+                      <label
+                        htmlFor="username"
+                        className="ml-1 block text-sm font-light tracking-wide text-purple-100/70"
+                      >
                         Usuario
                       </label>
                       <div className="group relative">
@@ -230,7 +270,10 @@ export default function Login() {
                     </div>
 
                     <div className="space-y-2.5">
-                      <label htmlFor="password" className="ml-1 block text-sm font-light tracking-wide text-emerald-100/70">
+                      <label
+                        htmlFor="password"
+                        className="ml-1 block text-sm font-light tracking-wide text-emerald-100/70"
+                      >
                         Contraseña
                       </label>
                       <div className="group relative">
@@ -260,7 +303,7 @@ export default function Login() {
                       <div className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/20 to-transparent transition-transform duration-1000 group-hover:translate-x-full" />
                       <span className="relative flex items-center justify-center gap-3">
                         <Shield className="h-5 w-5" />
-                        {isSubmitting ? 'Ingresando...' : 'Iniciar Sesión'}
+                        {isSubmitting ? "Ingresando..." : "Iniciar Sesión"}
                         <Shield className="h-5 w-5" />
                       </span>
                     </button>
@@ -268,7 +311,10 @@ export default function Login() {
                 ) : (
                   <form onSubmit={handleRegister} className="space-y-5">
                     <div className="space-y-2.5">
-                      <label htmlFor="registerUsername" className="ml-1 block text-sm font-light tracking-wide text-purple-100/70">
+                      <label
+                        htmlFor="registerUsername"
+                        className="ml-1 block text-sm font-light tracking-wide text-purple-100/70"
+                      >
                         Nombre de usuario
                       </label>
                       <div className="group relative">
@@ -290,7 +336,10 @@ export default function Login() {
                     </div>
 
                     <div className="space-y-2.5">
-                      <label htmlFor="registerEmail" className="ml-1 block text-sm font-light tracking-wide text-purple-100/70">
+                      <label
+                        htmlFor="registerEmail"
+                        className="ml-1 block text-sm font-light tracking-wide text-purple-100/70"
+                      >
                         Correo electrónico
                       </label>
                       <div className="group relative">
@@ -312,7 +361,10 @@ export default function Login() {
                     </div>
 
                     <div className="space-y-2.5">
-                      <label htmlFor="registerRole" className="ml-1 block text-sm font-light tracking-wide text-emerald-100/70">
+                      <label
+                        htmlFor="registerRole"
+                        className="ml-1 block text-sm font-light tracking-wide text-emerald-100/70"
+                      >
                         Rol de acceso
                       </label>
                       <div className="group relative">
@@ -323,17 +375,42 @@ export default function Login() {
                           onChange={handleRegisterChange}
                           className="w-full rounded-xl border border-emerald-400/20 bg-black/40 py-3.5 px-4 text-white shadow-lg shadow-black/20 transition-all duration-300 focus:border-emerald-400/50 focus:bg-black/60 focus:outline-none"
                         >
-                          <option value="cashier" className="bg-black text-white">Cajero</option>
-                          <option value="promoter" className="bg-black text-white">Promotor</option>
-                          <option value="doorkeeper" className="bg-black text-white">Portero</option>
-                          <option value="kitchen" className="bg-black text-white">Cocina</option>
-                          <option value="admin" className="bg-black text-white">Administrador</option>
+                          <option
+                            value="cashier"
+                            className="bg-black text-white"
+                          >
+                            Cajero
+                          </option>
+                          <option
+                            value="promoter"
+                            className="bg-black text-white"
+                          >
+                            Promotor
+                          </option>
+                          <option
+                            value="doorkeeper"
+                            className="bg-black text-white"
+                          >
+                            Portero
+                          </option>
+                          <option
+                            value="kitchen"
+                            className="bg-black text-white"
+                          >
+                            Cocina
+                          </option>
+                          <option value="admin" className="bg-black text-white">
+                            Administrador
+                          </option>
                         </select>
                       </div>
                     </div>
 
                     <div className="space-y-2.5">
-                      <label htmlFor="registerPassword" className="ml-1 block text-sm font-light tracking-wide text-emerald-100/70">
+                      <label
+                        htmlFor="registerPassword"
+                        className="ml-1 block text-sm font-light tracking-wide text-emerald-100/70"
+                      >
                         Contraseña
                       </label>
                       <div className="group relative">
@@ -355,7 +432,10 @@ export default function Login() {
                     </div>
 
                     <div className="space-y-2.5">
-                      <label htmlFor="confirmPassword" className="ml-1 block text-sm font-light tracking-wide text-emerald-100/70">
+                      <label
+                        htmlFor="confirmPassword"
+                        className="ml-1 block text-sm font-light tracking-wide text-emerald-100/70"
+                      >
                         Confirmar contraseña
                       </label>
                       <div className="group relative">
@@ -384,7 +464,7 @@ export default function Login() {
                       <div className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/20 to-transparent transition-transform duration-1000 group-hover:translate-x-full" />
                       <span className="relative flex items-center justify-center gap-3">
                         <Shield className="h-5 w-5" />
-                        {isSubmitting ? 'Creando cuenta...' : 'Crear cuenta'}
+                        {isSubmitting ? "Creando cuenta..." : "Crear cuenta"}
                         <Shield className="h-5 w-5" />
                       </span>
                     </button>
