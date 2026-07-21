@@ -7,9 +7,10 @@ interface CloseShiftModalProps {
   totalAwards: number;
   shouldReturn: number;
   onClose: () => void;
+  onConfirmClosing?: (deliveredAmount: number, difference: number, vale?: any) => void;
 }
 
-export default function CloseShiftModal({ totalBases, totalAwards, shouldReturn, onClose }: CloseShiftModalProps) {
+export default function CloseShiftModal({ totalBases, totalAwards, shouldReturn, onClose, onConfirmClosing }: CloseShiftModalProps) {
   const [deliveringAmount, setDeliveringAmount] = useState('');
   const [isDrawing, setIsDrawing] = useState(false);
   const [signatureSaved, setSignatureSaved] = useState(false);
@@ -21,6 +22,7 @@ export default function CloseShiftModal({ totalBases, totalAwards, shouldReturn,
   const valeCanvasRef = useRef<HTMLCanvasElement>(null);
 
   const delivered = parseFloat(deliveringAmount) || 0;
+  // En nuestro backend/modelo difference = esperado - entregado. Si esperado > entregado es FALTANTE (positivo)
   const difference = shouldReturn - delivered;
   const isBalanced = Math.abs(difference) < 1;
   const hasDifference = deliveringAmount && parseFloat(deliveringAmount) > 0 && !isBalanced;
@@ -128,13 +130,30 @@ export default function CloseShiftModal({ totalBases, totalAwards, shouldReturn,
     if (hasDifference) {
       // Si hay diferencia, debe tener vale completo (observaciones + firma del vale) + firma del cierre
       if (valeObservations.trim() && valeSignatureSaved && signatureSaved) {
-        alert(`✓ Turno cerrado exitosamente.\nVale por ${difference > 0 ? 'FALTANTE' : 'SOBRANTE'} registrado: ${formatCOP(Math.abs(difference))}`);
+        const type = difference > 0 ? 'FALTANTE' : 'SOBRANTE';
+        const absoluteDiff = Math.abs(difference);
+        alert(`✓ Turno cerrado exitosamente.\nVale por ${type} registrado: ${formatCOP(absoluteDiff)}`);
+        
+        if (onConfirmClosing) {
+          onConfirmClosing(delivered, difference, {
+            type,
+            value: absoluteDiff,
+            observations: valeObservations,
+            signature: 'firma-vale-digital',
+            closingSignature: 'firma-cierre-digital',
+            date: new Date().toISOString().split('T')[0],
+            time: new Date().toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' })
+          });
+        }
         onClose();
       }
     } else {
       // Si no hay diferencia, solo necesita firma del cierre
       if (signatureSaved) {
         alert('✓ Turno cerrado exitosamente. El dinero ha sido entregado a la cajera.');
+        if (onConfirmClosing) {
+          onConfirmClosing(delivered, 0);
+        }
         onClose();
       }
     }

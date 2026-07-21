@@ -5,56 +5,43 @@ import RegisterAwardModal from '../components/RegisterAwardModal';
 import CloseShiftModal from '../components/CloseShiftModal';
 import AddBaseModal from '../components/AddBaseModal';
 import { formatCOP } from '../utils/currency';
-
-interface Base {
-  id: number;
-  amount: number;
-  time: string;
-  signature: string;
-}
-
-interface Award {
-  id: number;
-  machine: number;
-  amount: number;
-  time: string;
-}
-
-interface MachineCounter {
-  id: number;
-  machineNumber: number;
-  time: string;
-  totalIn: number;
-  totalOut: number;
-  observation: string;
-}
+import {
+  fetchPromoterState,
+  registerPromoterAward,
+  registerPromoterBase,
+  closePromoterShift,
+  saveMachineReading,
+  type Base,
+  type Award,
+  type MachineCounter,
+  type Vale,
+} from '../services/operations';
+import { getStoredSession, clearStoredSession } from '../services/auth';
 
 export default function PromoterDashboard() {
   const navigate = useNavigate();
-  const [promoterName] = useState('Carlos Ruiz');
+  const session = getStoredSession();
+
+  // Redirigir al login si no hay sesión
+  useEffect(() => {
+    if (!session || (session.role !== 'promoter' && session.role !== 'jefe-de-sala' && session.role !== 'admin')) {
+      navigate('/');
+    }
+  }, [session, navigate]);
+
+  const [promoterName, setPromoterName] = useState(session?.name || 'Promotor');
   const [shiftStart] = useState(new Date());
   const [elapsedTime, setElapsedTime] = useState('00:00:00');
+  const [apiError, setApiError] = useState<string | null>(null);
 
   // RBAC: Role-Based Access Control
-  // Roles posibles: 'promotor' | 'jefe-de-sala'
-  // Este valor vendría normalmente del sistema de autenticación/login
-  // Por defecto: 'promotor' (bloque de contadores OCULTO)
-  // Para Jefe de Sala: cambiar a 'jefe-de-sala' (bloque de contadores VISIBLE)
-  const [userRole] = useState<'promotor' | 'jefe-de-sala'>('jefe-de-sala');
+  const [userRole, setUserRole] = useState<'promotor' | 'jefe-de-sala'>('promotor');
 
   // Bases recibidas de la cajera
-  const [bases, setBases] = useState<Base[]>([
-    { id: 1, amount: 200000, time: '08:30', signature: 'firma1.png' },
-    { id: 2, amount: 150000, time: '11:00', signature: 'firma2.png' }
-  ]);
+  const [bases, setBases] = useState<Base[]>([]);
 
   // Premios pagados
-  const [awards, setAwards] = useState<Award[]>([
-    { id: 1, machine: 5, amount: 50000, time: '09:15' },
-    { id: 2, machine: 12, amount: 80000, time: '10:30' },
-    { id: 3, machine: 8, amount: 65000, time: '11:45' },
-    { id: 4, machine: 15, amount: 45000, time: '13:20' }
-  ]);
+  const [awards, setAwards] = useState<Award[]>([]);
 
   const [showRegisterAwardModal, setShowRegisterAwardModal] = useState(false);
   const [showCloseShiftModal, setShowCloseShiftModal] = useState(false);
@@ -64,13 +51,37 @@ export default function PromoterDashboard() {
   const [manualCashAmount, setManualCashAmount] = useState('');
 
   // Machine counters
-  const [machineCounters, setMachineCounters] = useState<MachineCounter[]>([
-    { id: 1, machineNumber: 5, time: '09:30', totalIn: 850000, totalOut: 620000, observation: '' },
-    { id: 2, machineNumber: 12, time: '10:15', totalIn: 1200000, totalOut: 950000, observation: 'Máquina con buen rendimiento' },
-    { id: 3, machineNumber: 3, time: '11:00', totalIn: 450000, totalOut: 380000, observation: '' },
-  ]);
+  const [machineCounters, setMachineCounters] = useState<MachineCounter[]>([]);
   const [showRegisterCounterModal, setShowRegisterCounterModal] = useState(false);
   const [editingCounter, setEditingCounter] = useState<MachineCounter | null>(null);
+
+  const applyPromoterState = (state: Awaited<ReturnType<typeof fetchPromoterState>>) => {
+    setPromoterName(state.promoter.name);
+    setBases(state.promoter.bases);
+    setAwards(state.promoter.awards);
+    setMachineCounters(state.machineCounters);
+  };
+
+  useEffect(() => {
+    if (!session) return;
+    setUserRole(session.role === 'jefe-de-sala' ? 'jefe-de-sala' : 'promotor');
+    let cancelled = false;
+    (async () => {
+      try {
+        setApiError(null);
+        const state = await fetchPromoterState();
+        if (!cancelled) applyPromoterState(state);
+      } catch (err) {
+        if (!cancelled) {
+          setApiError(err instanceof Error ? err.message : 'No se pudieron cargar datos del promotor');
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [session]);
+
 
   // Timer
   useEffect(() => {
@@ -96,45 +107,25 @@ export default function PromoterDashboard() {
   const isCashBalanced = manualCashAmount ? Math.abs(cashDifference) < 1 : true;
   const isPositive = expectedMoney >= 0;
 
-  const handleRegisterAward = (machine: number, amount: number, time: string) => {
-    if (editingAward) {
-      // Editar premio existente
-      setAwards(awards.map(award =>
-        award.id === editingAward.id
-          ? { ...award, machine, amount, time }
-          : award
-      ));
+  const handleRegisterAward = async (machine: number, amount: number, time: string) => {
+    try {
+      setApiError(null);
+      const state = await registerPromoterAward(machine, amount, time, editingAward?.id);
+      applyPromoterState(state);
       setEditingAward(null);
-    } else {
-      // Crear nuevo premio
-      const newAward: Award = {
-        id: Math.max(...awards.map(a => a.id), 0) + 1,
-        machine,
-        amount,
-        time
-      };
-      setAwards([...awards, newAward]);
+    } catch (err) {
+      setApiError(err instanceof Error ? err.message : 'No se pudo registrar el premio');
     }
   };
 
-  const handleAddBase = (amount: number, time: string) => {
-    if (editingBase) {
-      // Editar base existente
-      setBases(bases.map(base =>
-        base.id === editingBase.id
-          ? { ...base, amount, time }
-          : base
-      ));
+  const handleAddBase = async (amount: number, time: string) => {
+    try {
+      setApiError(null);
+      const state = await registerPromoterBase(amount, time, editingBase?.id);
+      applyPromoterState(state);
       setEditingBase(null);
-    } else {
-      // Crear nueva base
-      const newBase: Base = {
-        id: Math.max(...bases.map(b => b.id), 0) + 1,
-        amount,
-        time,
-        signature: 'manual-signature.png'
-      };
-      setBases([...bases, newBase]);
+    } catch (err) {
+      setApiError(err instanceof Error ? err.message : 'No se pudo registrar la base');
     }
   };
 
@@ -148,42 +139,20 @@ export default function PromoterDashboard() {
     setShowAddBaseModal(true);
   };
 
-  const handleRegisterCounter = (machineNumber: number, totalIn: number, totalOut: number, observation: string) => {
-    const now = new Date();
-    const time = now.toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' });
-
-    if (editingCounter) {
-      // Editar contador existente
-      setMachineCounters(machineCounters.map(counter =>
-        counter.id === editingCounter.id
-          ? { ...counter, machineNumber, totalIn, totalOut, observation, time }
-          : counter
-      ));
-      setEditingCounter(null);
-    } else {
-      // Verificar si ya existe un registro para esa máquina
-      const existingCounter = machineCounters.find(c => c.machineNumber === machineNumber);
-
-      if (existingCounter) {
-        if (confirm(`Esta máquina (#${machineNumber}) ya tiene lectura del día. ¿Deseas actualizarla?`)) {
-          setMachineCounters(machineCounters.map(counter =>
-            counter.machineNumber === machineNumber
-              ? { ...counter, totalIn, totalOut, observation, time }
-              : counter
-          ));
+  const handleRegisterCounter = async (machineNumber: number, totalIn: number, totalOut: number, observation: string) => {
+    try {
+      setApiError(null);
+      const existingCounter = machineCounters.find((c) => c.machineNumber === machineNumber);
+      if (existingCounter && !editingCounter) {
+        if (!confirm(`Esta máquina (#${machineNumber}) ya tiene lectura del día. ¿Deseas actualizarla?`)) {
+          return;
         }
-      } else {
-        // Crear nuevo contador
-        const newCounter: MachineCounter = {
-          id: Math.max(...machineCounters.map(c => c.id), 0) + 1,
-          machineNumber,
-          time,
-          totalIn,
-          totalOut,
-          observation
-        };
-        setMachineCounters([...machineCounters, newCounter]);
       }
+      const state = await saveMachineReading(machineNumber, totalIn, totalOut, observation);
+      applyPromoterState(state);
+      setEditingCounter(null);
+    } catch (err) {
+      setApiError(err instanceof Error ? err.message : 'No se pudo guardar el contador');
     }
   };
 
@@ -198,8 +167,18 @@ export default function PromoterDashboard() {
   // Calcular última hora de lectura
   const getLastReadingTime = () => {
     if (machineCounters.length === 0) return 'N/A';
-    const times = machineCounters.map(c => c.time);
+    const times = machineCounters.map((c) => c.time);
     return times[times.length - 1];
+  };
+
+  const handleConfirmClosing = async (deliveredAmount: number, difference: number, vale?: Vale) => {
+    try {
+      setApiError(null);
+      const state = await closePromoterShift(deliveredAmount, difference, vale);
+      applyPromoterState(state);
+    } catch (err) {
+      setApiError(err instanceof Error ? err.message : 'No se pudo cerrar el turno');
+    }
   };
 
   return (
@@ -213,6 +192,12 @@ export default function PromoterDashboard() {
 
       {/* Header */}
       <header className="sticky top-0 z-50 backdrop-blur-2xl bg-black/60 border-b border-purple-500/20">
+        {apiError && (
+          <div className="px-6 py-2 bg-red-900/80 text-red-100 text-sm border-b border-red-500/40 flex justify-between gap-4">
+            <span>{apiError}</span>
+            <button type="button" className="underline" onClick={() => setApiError(null)}>Cerrar</button>
+          </div>
+        )}
         <div className="px-6 py-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-6">

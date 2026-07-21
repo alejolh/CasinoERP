@@ -7,129 +7,66 @@ import ClosingReportPreview from '../components/ClosingReportPreview';
 import DeliverBaseModal from '../components/DeliverBaseModal';
 import RegisterBonusModal from '../components/RegisterBonusModal';
 import { formatCOP } from '../utils/currency';
-
-interface Promoter {
-  id: number;
-  name: string;
-  awards: Array<{ id: number; time: string; machine: number; amount: number }>;
-  bases: Array<{ id: number; amount: number; time: string; accepted: boolean }>;
-  closing?: {
-    deliveredAmount: number;
-    expectedAmount: number;
-    difference: number;
-    closedAt: string;
-    vale?: {
-      type: 'FALTANTE' | 'SOBRANTE';
-      value: number;
-      observations: string;
-      signature: string;
-      closingSignature: string;
-      date: string;
-      time: string;
-    };
-  };
-}
+import {
+  fetchCashierState,
+  createPromoter,
+  deliverBase,
+  registerBonus,
+  renamePromoter,
+  addAwardToPromoter,
+  fetchSales,
+  createSale,
+  type Promoter,
+  type Sale,
+} from '../services/operations';
+import { getStoredSession, clearStoredSession } from '../services/auth';
 
 export default function CashierDashboard() {
   const navigate = useNavigate();
-  const [cashierName] = useState('María González');
-  const [shiftStart] = useState(new Date());
-  const [currentCash, setCurrentCash] = useState(500000);
-
-  // Promoters management
-  const [promoters, setPromoters] = useState<Promoter[]>([
-    {
-      id: 1,
-      name: 'Carlos Ruiz',
-      bases: [
-        { id: 1, amount: 200000, time: '08:30', accepted: true },
-        { id: 2, amount: 150000, time: '11:00', accepted: true }
-      ],
-      awards: [
-        { id: 1, time: '09:15', machine: 5, amount: 50000 },
-        { id: 2, time: '10:30', machine: 12, amount: 80000 },
-        { id: 3, time: '11:45', machine: 8, amount: 65000 },
-        { id: 4, time: '13:20', machine: 15, amount: 45000 }
-      ],
-      closing: {
-        deliveredAmount: 110000,
-        expectedAmount: 110000,
-        difference: 0,
-        closedAt: '14:30',
-      }
-    },
-    {
-      id: 2,
-      name: 'Ana Martínez',
-      bases: [
-        { id: 1, amount: 300000, time: '08:45', accepted: true }
-      ],
-      awards: [
-        { id: 1, time: '09:30', machine: 7, amount: 60000 },
-        { id: 2, time: '10:45', machine: 14, amount: 75000 },
-        { id: 3, time: '12:00', machine: 9, amount: 85000 }
-      ],
-      closing: {
-        deliveredAmount: 85000,
-        expectedAmount: 80000,
-        difference: -5000,
-        closedAt: '13:45',
-        vale: {
-          type: 'SOBRANTE',
-          value: 5000,
-          observations: 'Cliente devolvió dinero de apuesta no realizada',
-          signature: 'vale-signature-data',
-          closingSignature: 'closing-signature-data',
-          date: '2026-05-16',
-          time: '13:45'
-        }
-      }
-    },
-    {
-      id: 3,
-      name: 'Luis Pérez',
-      bases: [
-        { id: 1, amount: 180000, time: '09:00', accepted: true }
-      ],
-      awards: [
-        { id: 1, time: '10:00', machine: 6, amount: 40000 },
-        { id: 2, time: '11:30', machine: 13, amount: 50000 },
-        { id: 3, time: '13:00', machine: 10, amount: 30000 }
-      ],
-      closing: {
-        deliveredAmount: 58000,
-        expectedAmount: 60000,
-        difference: 2000,
-        closedAt: '14:15',
-        vale: {
-          type: 'FALTANTE',
-          value: 2000,
-          observations: 'Se perdieron 4 monedas de 500 pesos durante el turno',
-          signature: 'vale-signature-data',
-          closingSignature: 'closing-signature-data',
-          date: '2026-05-16',
-          time: '14:15'
-        }
-      }
+  const session = getStoredSession();
+  
+  // Si no hay sesión válida, redirigir al login
+  useEffect(() => {
+    if (!session || (session.role !== 'cashier' && session.role !== 'admin')) {
+      navigate('/');
     }
-  ]);
+  }, [session, navigate]);
 
-  // Sales management
-  interface Sale {
-    id: number;
-    product: string;
-    quantity: number;
-    unitPrice: number;
-    total: number;
-    time: string;
-  }
+  const [cashierName] = useState(session?.name || 'Cajera');
+  const [shiftStart] = useState(new Date());
+  const [currentCash, setCurrentCash] = useState(0);
+  const [promoters, setPromoters] = useState<Promoter[]>([]);
+  const [apiError, setApiError] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [sales, setSales] = useState<Sale[]>([]);
 
-  const [sales, setSales] = useState<Sale[]>([
-    { id: 1, product: 'Gaseosa Personal', quantity: 5, unitPrice: 3000, total: 15000, time: '09:20' },
-    { id: 2, product: 'Agua Manantial', quantity: 8, unitPrice: 2000, total: 16000, time: '10:15' },
-    { id: 3, product: 'Empanada', quantity: 12, unitPrice: 2500, total: 30000, time: '11:30' },
-    { id: 4, product: 'Gaseosa Grande', quantity: 3, unitPrice: 5000, total: 15000, time: '12:00' },
-  ]);
+  const reloadCashier = async () => {
+    const state = await fetchCashierState();
+    setCurrentCash(state.cashBalance);
+    setPromoters(state.promoters);
+    const saleRows = await fetchSales();
+    setSales(saleRows);
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        setIsLoading(true);
+        setApiError(null);
+        await reloadCashier();
+      } catch (err) {
+        if (!cancelled) {
+          setApiError(err instanceof Error ? err.message : 'No se pudieron cargar los datos de caja');
+        }
+      } finally {
+        if (!cancelled) setIsLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const [showAddSaleModal, setShowAddSaleModal] = useState(false);
   const [newSale, setNewSale] = useState({
@@ -150,99 +87,92 @@ export default function CashierDashboard() {
   const [selectedPromoterForAward, setSelectedPromoterForAward] = useState<number | null>(null);
   const [newAward, setNewAward] = useState({ time: '', machine: '', amount: '' });
 
-  const handleCreatePromoter = () => {
-    if (newPromoterName.trim()) {
-      const newPromoter: Promoter = {
-        id: promoters.length + 1,
-        name: newPromoterName.trim(),
-        bases: [],
-        awards: []
-      };
-      setPromoters([...promoters, newPromoter]);
+  const handleCreatePromoter = async () => {
+    if (!newPromoterName.trim()) return;
+    try {
+      setApiError(null);
+      await createPromoter(newPromoterName.trim());
+      await reloadCashier();
       setNewPromoterName('');
+    } catch (err) {
+      setApiError(err instanceof Error ? err.message : 'No se pudo crear el promotor');
     }
   };
 
-  const handleDeliverBase = (promoterId: number, amount: number, signature: string) => {
-    const now = new Date();
-    const time = now.toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' });
-
-    setPromoters(promoters.map(p => {
-      if (p.id === promoterId) {
-        return {
-          ...p,
-          bases: [...p.bases, {
-            id: p.bases.length + 1,
-            amount,
-            time,
-            accepted: true
-          }]
-        };
-      }
-      return p;
-    }));
-
-    console.log('Base delivered with signature:', signature);
+  const handleDeliverBase = async (promoterId: number, amount: number, signature: string) => {
+    try {
+      setApiError(null);
+      const state = await deliverBase(promoterId, amount, signature);
+      setCurrentCash(state.cashBalance);
+      setPromoters(state.promoters);
+    } catch (err) {
+      setApiError(err instanceof Error ? err.message : 'No se pudo entregar la base');
+    }
   };
 
-  const handleRegisterBonus = (bonusData: any) => {
-    console.log('Bonus registered:', bonusData);
-    // Here you would add the bonus to your state/database
+  const handleRegisterBonus = async (bonusData: { amount: number; description: string }) => {
+    try {
+      setApiError(null);
+      const state = await registerBonus(bonusData.amount, bonusData.description);
+      setCurrentCash(state.cashBalance);
+      setPromoters(state.promoters);
+    } catch (err) {
+      setApiError(err instanceof Error ? err.message : 'No se pudo registrar el bono');
+    }
   };
 
   const handleDeletePromoter = (promoterId: number) => {
-    if (confirm('¿Está seguro de eliminar este promotor?')) {
-      setPromoters(promoters.filter(p => p.id !== promoterId));
+    if (confirm('No se pueden eliminar promotores con historial. Los turnos cerrados quedan registrados de forma permanente.')) {
+      setApiError('Por seguridad de auditoría, los promotores/turnos no se eliminan. Contacta al administrador si necesitas anular un registro.');
+      void promoterId;
     }
   };
 
-  const handleEditPromoter = (promoterId: number, newName: string) => {
-    setPromoters(promoters.map(p =>
-      p.id === promoterId ? { ...p, name: newName } : p
-    ));
-    setEditingPromoterId(null);
-    setEditingName('');
+  const handleEditPromoter = async (promoterId: number, newName: string) => {
+    try {
+      setApiError(null);
+      const state = await renamePromoter(promoterId, newName);
+      setPromoters(state.promoters);
+      setEditingPromoterId(null);
+      setEditingName('');
+    } catch (err) {
+      setApiError(err instanceof Error ? err.message : 'No se pudo renombrar el promotor');
+    }
   };
 
-  const handleAddAward = () => {
+  const handleAddAward = async () => {
     if (selectedPromoterForAward && newAward.machine && newAward.amount) {
-      const time = newAward.time || new Date().toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' });
-
-      setPromoters(promoters.map(p => {
-        if (p.id === selectedPromoterForAward) {
-          return {
-            ...p,
-            awards: [...p.awards, {
-              id: p.awards.length + 1,
-              time,
-              machine: parseInt(newAward.machine),
-              amount: parseFloat(newAward.amount)
-            }]
-          };
-        }
-        return p;
-      }));
-
-      setNewAward({ time: '', machine: '', amount: '' });
-      setShowAddAwardModal(false);
-      setSelectedPromoterForAward(null);
+      try {
+        setApiError(null);
+        const time = newAward.time || new Date().toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' });
+        const state = await addAwardToPromoter(
+          selectedPromoterForAward,
+          parseInt(newAward.machine, 10),
+          parseFloat(newAward.amount),
+          time,
+        );
+        setPromoters(state.promoters);
+        setNewAward({ time: '', machine: '', amount: '' });
+        setShowAddAwardModal(false);
+        setSelectedPromoterForAward(null);
+      } catch (err) {
+        setApiError(err instanceof Error ? err.message : 'No se pudo registrar el premio');
+      }
     }
   };
 
-  const handleAddSale = () => {
+  const handleAddSale = async () => {
     if (newSale.product && newSale.quantity > 0 && newSale.unitPrice > 0) {
-      const time = new Date().toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' });
-      const sale: Sale = {
-        id: Math.max(...sales.map(s => s.id), 0) + 1,
-        product: newSale.product,
-        quantity: newSale.quantity,
-        unitPrice: newSale.unitPrice,
-        total: newSale.quantity * newSale.unitPrice,
-        time
-      };
-      setSales([...sales, sale]);
-      setNewSale({ product: '', quantity: 0, unitPrice: 0 });
-      setShowAddSaleModal(false);
+      try {
+        setApiError(null);
+        const result = await createSale(newSale.product, newSale.quantity, newSale.unitPrice);
+        setSales((prev) => [...prev, result.sale]);
+        setCurrentCash(result.cashBalance);
+        setNewSale({ product: '', quantity: 0, unitPrice: 0 });
+        setShowAddSaleModal(false);
+      } catch (err) {
+        setApiError(err instanceof Error ? err.message : 'No se pudo registrar la venta');
+      }
     }
   };
 
@@ -273,6 +203,15 @@ export default function CashierDashboard() {
 
       {/* HEADER */}
       <header className="sticky top-0 z-50 backdrop-blur-2xl bg-black/60 border-b border-purple-500/20">
+        {apiError && (
+          <div className="px-6 py-2 bg-red-900/80 text-red-100 text-sm border-b border-red-500/40 flex justify-between gap-4">
+            <span>{apiError}</span>
+            <button type="button" className="underline" onClick={() => setApiError(null)}>Cerrar</button>
+          </div>
+        )}
+        {isLoading && (
+          <div className="px-6 py-2 bg-purple-900/50 text-purple-100 text-sm">Cargando datos de caja desde el servidor…</div>
+        )}
         <div className="px-6 py-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-6">
@@ -307,7 +246,13 @@ export default function CashierDashboard() {
             </div>
 
             {/* Close shift button */}
-            <button className="flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-red-600/80 to-red-700/80 hover:from-red-600 hover:to-red-700 text-white rounded-lg shadow-lg shadow-red-500/20 hover:shadow-red-500/40 transition-all duration-300">
+            <button 
+              onClick={() => {
+                clearStoredSession();
+                navigate('/');
+              }}
+              className="flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-red-600/80 to-red-700/80 hover:from-red-600 hover:to-red-700 text-white rounded-lg shadow-lg shadow-red-500/20 hover:shadow-red-500/40 transition-all duration-300"
+            >
               <LogOut className="w-5 h-5" />
               <span className="tracking-wide">Cerrar Turno</span>
             </button>

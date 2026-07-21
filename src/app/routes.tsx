@@ -1,4 +1,5 @@
 import { createBrowserRouter } from "react-router";
+import ProtectedRoute from "./components/ProtectedRoute";
 import Login from "./pages/Login";
 import CashierDashboard from "./pages/CashierDashboard";
 import InventoryControl from "./pages/InventoryControl";
@@ -13,27 +14,47 @@ export const router = createBrowserRouter([
     element: <Login />,
   },
   {
-    path: "/cashier",
-    element: <CashierDashboard />,
+    element: <ProtectedRoute allowedRoles={["cashier", "admin"]} />,
+    children: [
+      {
+        path: "/cashier",
+        element: <CashierDashboard />,
+      },
+      {
+        path: "/inventory",
+        element: <InventoryControl />,
+      },
+    ],
   },
   {
-    path: "/inventory",
-    element: <InventoryControl />,
+    element: <ProtectedRoute allowedRoles={["promoter", "jefe-de-sala", "admin"]} />,
+    children: [
+      {
+        path: "/promoter",
+        element: <PromoterDashboard />,
+      },
+    ],
   },
   {
-    path: "/promoter",
-    element: <PromoterDashboard />,
+    element: <ProtectedRoute allowedRoles={["cashier", "promoter", "admin"]} />,
+    children: [
+      {
+        path: "/doorkeeper",
+        element: <DoorkeeperDashboard />,
+      },
+      {
+        path: "/kitchen",
+        element: <KitchenDashboard />,
+      },
+    ],
   },
   {
-    path: "/doorkeeper",
-    element: <DoorkeeperDashboard />,
-  },
-  {
-    path: "/kitchen",
-    element: <KitchenDashboard />,
-  },
-  {
-    path: "/admin",
-    element: <AdminDashboardExpanded />,
+    element: <ProtectedRoute allowedRoles={["admin"]} />,
+    children: [
+      {
+        path: "/admin",
+        element: <AdminDashboardExpanded />,
+      },
+    ],
   },
 ]);

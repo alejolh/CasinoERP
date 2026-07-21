@@ -1,1 +1,13 @@
 node_modules
+.venv
+venv
+__pycache__
+*.pyc
+.env
+*.db
+.dev.db
+.test.db
+dist
+.DS_Store
+backups/
+apps/api/.test.db

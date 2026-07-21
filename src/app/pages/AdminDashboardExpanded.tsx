@@ -329,80 +329,42 @@ function MonitorSection() {
 
 // Turnos y Cuadres - CON MODAL DE DETALLE
 function TurnosSection({ onViewDetail }: { onViewDetail: (turno: TurnoDetail) => void }) {
-  const turnos: TurnoDetail[] = [
-    {
-      user: 'Carlos Ruiz',
-      role: 'Promotor',
-      date: '2026-05-16',
-      start: '08:30',
-      end: '14:30',
-      diff: 0,
-      totalBases: 350000,
-      totalAwards: 240000,
-      expectedReturn: 110000,
-      deliveredAmount: 110000,
-      bases: [
-        { id: 1, time: '08:30', amount: 200000 },
-        { id: 2, time: '11:00', amount: 150000 }
-      ],
-      awards: [
-        { id: 1, time: '09:15', machine: 5, amount: 50000 },
-        { id: 2, time: '10:30', machine: 12, amount: 80000 },
-        { id: 3, time: '11:45', machine: 8, amount: 65000 },
-        { id: 4, time: '13:20', machine: 15, amount: 45000 }
-      ]
-    },
-    {
-      user: 'Ana Martínez',
-      role: 'Promotor',
-      date: '2026-05-16',
-      start: '08:45',
-      end: '13:45',
-      diff: -5000,
-      totalBases: 300000,
-      totalAwards: 220000,
-      expectedReturn: 80000,
-      deliveredAmount: 85000,
-      bases: [
-        { id: 1, time: '08:45', amount: 300000 }
-      ],
-      awards: [
-        { id: 1, time: '09:30', machine: 7, amount: 60000 },
-        { id: 2, time: '10:45', machine: 14, amount: 75000 },
-        { id: 3, time: '12:00', machine: 9, amount: 85000 }
-      ],
-      vale: {
-        type: 'SOBRANTE',
-        value: 5000,
-        observations: 'Cliente devolvió dinero de apuesta no realizada'
+  const [turnos, setTurnos] = useState<TurnoDetail[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const { fetchTurnos } = await import('../services/operations');
+        const rows = await fetchTurnos();
+        setTurnos(
+          rows.map((t) => ({
+            user: t.user,
+            role: t.role,
+            date: t.date,
+            start: t.start,
+            end: t.end,
+            diff: t.diff,
+            totalBases: t.totalBases,
+            totalAwards: t.totalAwards,
+            expectedReturn: t.expectedReturn,
+            deliveredAmount: t.deliveredAmount,
+            bases: t.bases.map((b) => ({ id: b.id, time: b.time, amount: b.amount })),
+            awards: t.awards,
+            vale: t.vale
+              ? { type: t.vale.type, value: t.vale.value, observations: t.vale.observations }
+              : undefined,
+          })),
+        );
+      } catch (err) {
+        setLoadError(err instanceof Error ? err.message : 'No se pudieron cargar turnos');
       }
-    },
-    {
-      user: 'Luis Pérez',
-      role: 'Promotor',
-      date: '2026-05-16',
-      start: '09:00',
-      end: '14:15',
-      diff: 2000,
-      totalBases: 180000,
-      totalAwards: 120000,
-      expectedReturn: 60000,
-      deliveredAmount: 58000,
-      bases: [
-        { id: 1, time: '09:00', amount: 180000 }
-      ],
-      awards: [
-        { id: 1, time: '10:00', machine: 6, amount: 40000 },
-        { id: 2, time: '11:30', machine: 13, amount: 50000 },
-        { id: 3, time: '13:00', machine: 10, amount: 30000 }
-      ],
-      vale: {
-        type: 'FALTANTE',
-        value: 2000,
-        observations: 'Se perdieron 4 monedas de 500 pesos durante el turno'
-      }
-    }
-  ];
+    })();
+  }, []);
+
+  if (loadError) {
+    return <div className="p-4 bg-red-900/40 text-red-100 rounded-xl border border-red-500/30">{loadError}</div>;
+  }
 
   return (
     <div className="space-y-6">
@@ -943,28 +905,47 @@ function ContadoresSection() {
 function UsuariosSection() {
   const [showAddUser, setShowAddUser] = useState(false);
   const [showConfigRole, setShowConfigRole] = useState<string | null>(null);
-  const [usuarios, setUsuarios] = useState<Usuario[]>([
-    { id: 1, name: 'María González', email: 'maria@casino.com', role: 'Cajera', status: 'active' },
-    { id: 2, name: 'Carlos Ruiz', email: 'carlos@casino.com', role: 'Promotor', status: 'active' },
-    { id: 3, name: 'Ana Martínez', email: 'ana@casino.com', role: 'Promotor', status: 'active' },
-    { id: 4, name: 'Luis Pérez', email: 'luis@casino.com', role: 'Promotor', status: 'active' },
-    { id: 5, name: 'Juan García', email: 'juan@casino.com', role: 'Portero', status: 'active' },
-    { id: 6, name: 'Laura Sánchez', email: 'laura@casino.com', role: 'Cocina', status: 'active' },
-  ]);
+  const [usuarios, setUsuarios] = useState<Usuario[]>([]);
+  const [usersError, setUsersError] = useState<string | null>(null);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const { fetchUsers } = await import('../services/operations');
+        const rows = await fetchUsers();
+        setUsuarios(
+          rows.map((u) => ({
+            id: u.id,
+            name: u.name || u.username,
+            email: u.email,
+            role: u.role,
+            status: u.status === 'inactive' ? 'inactive' : 'active',
+          })),
+        );
+      } catch (err) {
+        setUsersError(err instanceof Error ? err.message : 'No se pudieron cargar usuarios');
+      }
+    })();
+  }, []);
 
   const [searchUser, setSearchUser] = useState('');
 
   const handleDeleteUser = (id: number) => {
-    if (confirm('¿Estás seguro de eliminar este usuario?')) {
-      setUsuarios(usuarios.filter(u => u.id !== id));
+    if (confirm('Los usuarios no se eliminan para preservar la auditoría. Puedes desactivarlos desde el API en una versión futura.')) {
+      void id;
     }
   };
 
-  const filteredUsers = usuarios.filter(u =>
-    u.name.toLowerCase().includes(searchUser.toLowerCase()) ||
-    u.email.toLowerCase().includes(searchUser.toLowerCase()) ||
-    u.role.toLowerCase().includes(searchUser.toLowerCase())
+  const filteredUsers = usuarios.filter(
+    (u) =>
+      u.name.toLowerCase().includes(searchUser.toLowerCase()) ||
+      u.email.toLowerCase().includes(searchUser.toLowerCase()) ||
+      u.role.toLowerCase().includes(searchUser.toLowerCase()),
   );
+
+  if (usersError) {
+    return <div className="p-4 bg-red-900/40 text-red-100 rounded-xl">{usersError}</div>;
+  }
 
   return (
     <div className="space-y-6">

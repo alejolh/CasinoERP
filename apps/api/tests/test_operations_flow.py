@@ -1,0 +1,98 @@
+import os
+import sys
+import unittest
+from pathlib import Path
+
+os.environ["ENVIRONMENT"] = "test"
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from app.domains.auth.security import decode_access_token
+from app.domains.auth.service import authenticate
+from app.domains.operations import service as ops
+from app.domains.operations.schemas import (
+    CloseShiftRequest,
+    CreatePromoterRequest,
+    DeliverBaseRequest,
+    RegisterAwardRequest,
+    RegisterBonusRequest,
+)
+from app.infrastructure.database import get_db, reset_db_for_tests
+from app.shared.schemas import LoginRequest
+
+
+class AuthTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        reset_db_for_tests()
+
+    def test_login_returns_token_for_valid_credentials(self) -> None:
+        with next(get_db()) as db:
+            response = authenticate(LoginRequest(username="admin", password="admin12345"), db=db)
+            self.assertEqual(response.token_type, "bearer")
+            self.assertTrue(response.access_token)
+            self.assertEqual(response.role, "admin")
+
+    def test_decoded_token_contains_role(self) -> None:
+        with next(get_db()) as db:
+            response = authenticate(LoginRequest(username="cashier", password="cashier123"), db=db)
+            payload = decode_access_token(response.access_token)
+            self.assertEqual(payload["role"], "cashier")
+
+    def test_invalid_credentials_are_rejected(self) -> None:
+        with next(get_db()) as db:
+            with self.assertRaises(ValueError):
+                authenticate(LoginRequest(username="unknown", password="wrong"), db=db)
+
+
+class OperationsFlowTests(unittest.TestCase):
+    def setUp(self) -> None:
+        reset_db_for_tests()
+
+    def test_base_award_close_keeps_cash_consistent(self) -> None:
+        with next(get_db()) as db:
+            cashier = ops.get_actor(db, "cashier")
+
+            state = ops.get_cashier_state(db, cashier)
+            opening = state["cashBalance"]
+            self.assertEqual(opening, 500000)
+
+            created = ops.create_promoter(
+                db,
+                cashier,
+                CreatePromoterRequest(name="Promotor Test", username="promotest", password="promoter123"),
+            )
+            shift_id = created["id"]
+
+            state = ops.deliver_base(
+                db,
+                cashier,
+                DeliverBaseRequest(promoter_shift_id=shift_id, amount=100000, signature="sig"),
+            )
+            self.assertEqual(state["cashBalance"], opening - 100000)
+
+            state = ops.register_bonus(db, cashier, RegisterBonusRequest(amount=5000, description="bono"))
+            self.assertEqual(state["cashBalance"], opening - 100000 - 5000)
+
+            # Promotor registra premio y cierra
+            from app.domains.users.repository import UserRepository
+
+            promotest = UserRepository(db).get_by_username("promotest")
+            assert promotest is not None
+            ops.register_award(db, promotest, RegisterAwardRequest(machine=1, amount=25000))
+            closed = ops.close_shift(
+                db,
+                promotest,
+                CloseShiftRequest(delivered_amount=75000, difference=0),
+            )
+            self.assertEqual(closed["promoter"]["status"], "closed")
+            self.assertIsNotNone(closed["promoter"]["closing"])
+
+            turnos = ops.list_turnos(db)
+            self.assertGreaterEqual(len(turnos), 1)
+            audit = ops.list_audit_events(db)
+            self.assertGreater(len(audit), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

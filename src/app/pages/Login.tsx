@@ -1,302 +1,404 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { Mail, Lock, Shield, Wallet, DollarSign, Users, ChefHat, LayoutDashboard } from 'lucide-react';
+import { Mail, Lock, Shield } from 'lucide-react';
 import { ImageWithFallback } from '../components/figma/ImageWithFallback';
 import CasinoLogo from '../components/CasinoLogo';
+import { getStoredSession, loginWithCredentials, registerAccount } from '../services/auth';
+
+type AuthMode = 'login' | 'register';
 
 export default function Login() {
   const navigate = useNavigate();
   const [formData, setFormData] = useState({
-    email: '',
-    password: ''
+    username: '',
+    password: '',
   });
-  const [showRoleSelect, setShowRoleSelect] = useState(false);
+  const [registerData, setRegisterData] = useState({
+    username: '',
+    email: '',
+    password: '',
+    confirmPassword: '',
+    role: 'cashier',
+  });
+  const [mode, setMode] = useState<AuthMode>('login');
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  useEffect(() => {
+    const session = getStoredSession();
+    if (session) {
+      navigate('/' + session.role, { replace: true });
+    }
+  }, [navigate]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    console.log('Login attempt:', formData);
-    // Show role selection after login
-    setShowRoleSelect(true);
+    setFeedback(null);
+    setIsSubmitting(true);
+
+    try {
+      const session = await loginWithCredentials(formData.username.trim(), formData.password);
+      if (session.role === 'admin') {
+        navigate('/admin', { replace: true });
+        return;
+      }
+
+      if (session.role === 'cashier') {
+        navigate('/cashier', { replace: true });
+        return;
+      }
+
+      if (session.role === 'promoter' || session.role === 'jefe-de-sala') {
+        navigate('/promoter', { replace: true });
+        return;
+      }
+
+      navigate('/cashier', { replace: true });
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'No se pudo iniciar sesión',
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleRegister = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFeedback(null);
+
+    if (registerData.password !== registerData.confirmPassword) {
+      setFeedback({ type: 'error', text: 'Las contraseñas no coinciden.' });
+      return;
+    }
+
+    setIsSubmitting(true);
+
+    try {
+      await registerAccount({
+        username: registerData.username.trim(),
+        email: registerData.email.trim(),
+        password: registerData.password,
+        role: registerData.role,
+      });
+
+      setFeedback({
+        type: 'success',
+        text: 'Cuenta creada correctamente. Redirigiendo al inicio de sesión...',
+      });
+      setFormData((prev) => ({ ...prev, username: registerData.username.trim() }));
+      setRegisterData({ username: '', email: '', password: '', confirmPassword: '', role: 'cashier' });
+
+      window.setTimeout(() => {
+        setMode('login');
+        setFeedback(null);
+      }, 1400);
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'No se pudo crear la cuenta',
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleLoginChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setFormData({
       ...formData,
-      [e.target.name]: e.target.value
+      [e.target.name]: e.target.value,
+    });
+  };
+
+  const handleRegisterChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
+    setRegisterData({
+      ...registerData,
+      [e.target.name]: e.target.value,
     });
   };
 
   return (
-    <div className="relative size-full flex items-center justify-center overflow-hidden bg-black">
-      {/* Animated background gradients */}
+    <div className="relative min-h-screen w-full overflow-hidden bg-black">
       <div className="absolute inset-0">
         <div className="absolute inset-0 bg-gradient-to-br from-purple-950 via-black to-emerald-950" />
-        <div className="absolute top-0 left-1/4 w-96 h-96 bg-purple-600/20 rounded-full blur-3xl animate-pulse" />
-        <div className="absolute bottom-0 right-1/4 w-96 h-96 bg-emerald-600/20 rounded-full blur-3xl animate-pulse" style={{ animationDelay: '1s' }} />
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-fuchsia-600/10 rounded-full blur-3xl animate-pulse" style={{ animationDelay: '2s' }} />
+        <div className="absolute top-0 left-1/4 h-72 w-72 rounded-full bg-purple-600/20 blur-3xl animate-pulse" />
+        <div className="absolute bottom-0 right-1/4 h-72 w-72 rounded-full bg-emerald-600/20 blur-3xl animate-pulse" style={{ animationDelay: '1s' }} />
+        <div className="absolute left-1/2 top-1/2 h-[32rem] w-[32rem] -translate-x-1/2 -translate-y-1/2 rounded-full bg-fuchsia-600/10 blur-3xl animate-pulse" style={{ animationDelay: '2s' }} />
       </div>
 
-      {/* Casino texture overlay */}
       <div className="absolute inset-0">
         <ImageWithFallback
           src="https://images.unsplash.com/photo-1552749412-02bd58bcff5f?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=1920"
           alt="Casino background"
-          className="w-full h-full object-cover opacity-10 blur-md"
+          className="h-full w-full object-cover opacity-10 blur-md"
         />
         <div className="absolute inset-0 bg-gradient-to-b from-black/60 via-purple-950/40 to-black/80" />
       </div>
 
-      {/* Decorative neon lines */}
-      <div className="absolute inset-0 overflow-hidden pointer-events-none">
-        <div className="absolute top-0 left-0 w-full h-px bg-gradient-to-r from-transparent via-purple-500 to-transparent opacity-30" />
-        <div className="absolute bottom-0 left-0 w-full h-px bg-gradient-to-r from-transparent via-emerald-500 to-transparent opacity-30" />
-      </div>
-
-      {/* Main login container */}
-      <div className="relative z-10 w-full max-w-md px-6">
-        {/* Outer glow container */}
-        <div className="relative">
-          {/* Neon glow effects */}
-          <div className="absolute -inset-1 bg-gradient-to-r from-purple-600 via-fuchsia-600 to-emerald-600 rounded-2xl blur-2xl opacity-20 animate-pulse" />
-
-          {/* Glassmorphism card */}
-          <div className="relative backdrop-blur-3xl bg-gradient-to-br from-black/60 via-purple-950/20 to-black/60 border border-purple-400/15 rounded-3xl shadow-2xl overflow-hidden">
-            {/* Top neon accent */}
-            <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-purple-300/30 to-emerald-300/30" />
-
-            {/* Inner glow effects - more subtle */}
-            <div className="absolute -top-32 -left-32 w-72 h-72 bg-purple-500/10 rounded-full blur-3xl" />
-            <div className="absolute -bottom-32 -right-32 w-72 h-72 bg-emerald-500/10 rounded-full blur-3xl" />
-            <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 h-96 bg-fuchsia-500/5 rounded-full blur-3xl" />
-
-            <div className="relative p-8">
-              {/* Logo and branding */}
-              <div className="flex flex-col items-center mb-10">
-                {/* Poker chips logo */}
-                <div className="relative mb-7">
-                  <div className="absolute inset-0 bg-gradient-to-r from-purple-500 via-emerald-500 to-red-500 blur-3xl opacity-30 animate-pulse" style={{ animationDuration: '3s' }} />
-                  <div className="relative">
-                    <CasinoLogo className="w-48 h-24 drop-shadow-[0_0_25px_rgba(168,85,247,0.5)]" />
-                  </div>
+      <div className="relative z-10 flex min-h-screen items-center justify-center px-3 py-4 sm:px-6 sm:py-6 lg:px-8">
+        <div className="relative w-full max-w-6xl overflow-hidden rounded-[2rem] border border-purple-400/20 bg-gradient-to-br from-black/70 via-purple-950/20 to-black/70 shadow-2xl shadow-black/50 backdrop-blur-3xl">
+          <div className="absolute inset-0 bg-gradient-to-r from-purple-500/10 via-transparent to-emerald-500/10" />
+          <div className="grid lg:grid-cols-[1.05fr_0.95fr]">
+            <div className="flex flex-col justify-center p-6 sm:p-8 lg:p-10">
+              <div className="mx-auto flex w-full max-w-xl flex-col items-center text-center">
+                <div className="relative mb-6 sm:mb-8">
+                  <div className="absolute inset-0 rounded-full bg-gradient-to-r from-purple-500 via-emerald-500 to-red-500 blur-3xl opacity-30 animate-pulse" style={{ animationDuration: '3s' }} />
+                  <CasinoLogo className="relative h-24 w-48 drop-shadow-[0_0_25px_rgba(168,85,247,0.5)] sm:h-28 sm:w-56" />
                 </div>
 
-                {/* Brand name with neon typography */}
                 <div className="flex flex-col items-center gap-3">
                   <div className="flex items-center gap-3">
-                    <span className="text-sm tracking-[0.25em] text-emerald-300/60 uppercase font-light">ERP</span>
-                    <h1 className="text-[2.75rem] tracking-[0.15em] bg-gradient-to-r from-purple-200 via-fuchsia-100 to-emerald-200 bg-clip-text text-transparent drop-shadow-[0_0_15px_rgba(168,85,247,0.4)] font-light">
+                    <span className="text-sm uppercase tracking-[0.25em] text-emerald-300/60 font-light">ERP</span>
+                    <h1 className="text-[2.2rem] sm:text-[2.75rem] tracking-[0.15em] bg-gradient-to-r from-purple-200 via-fuchsia-100 to-emerald-200 bg-clip-text text-transparent drop-shadow-[0_0_15px_rgba(168,85,247,0.4)] font-light">
                       C<span className="text-emerald-200">A</span>SINO
                     </h1>
                   </div>
-
-                  {/* Decorative line */}
-                  <div className="w-32 h-px bg-gradient-to-r from-transparent via-purple-400/40 to-transparent" />
-
-                  {/* Subtitle with dots separator */}
-                  <div className="flex items-center gap-2.5 text-[11px] text-purple-200/50 tracking-[0.15em] uppercase font-light">
+                  <div className="h-px w-24 bg-gradient-to-r from-transparent via-purple-400/40 to-transparent" />
+                  <div className="flex flex-wrap items-center justify-center gap-2.5 text-[10px] sm:text-[11px] uppercase tracking-[0.15em] text-purple-200/50 font-light">
                     <span>Gestión</span>
-                    <div className="w-1 h-1 bg-emerald-300/50 rounded-full" />
+                    <div className="h-1 w-1 rounded-full bg-emerald-300/50" />
                     <span>Control</span>
-                    <div className="w-1 h-1 bg-purple-300/50 rounded-full" />
+                    <div className="h-1 w-1 rounded-full bg-purple-300/50" />
                     <span>Rentabilidad</span>
                   </div>
                 </div>
+
+                <div className="mt-8 w-full rounded-2xl border border-purple-400/20 bg-black/30 p-4 text-left text-sm text-purple-100/70 sm:p-5">
+                  <p className="font-medium text-purple-100">Acceso seguro para cada rol del casino</p>
+                  <p className="mt-2 leading-6 text-purple-200/60">
+                    Administra operaciones, cierres, inventario y turnos desde una sola experiencia con controles de acceso real.
+                  </p>
+                </div>
               </div>
-
-              {/* Role selection or Login form */}
-              {showRoleSelect ? (
-                <div className="space-y-4">
-                  <div className="text-center mb-6">
-                    <h3 className="text-xl text-purple-100 mb-2">Selecciona tu Rol</h3>
-                    <p className="text-purple-300/50 text-sm">¿Cómo quieres ingresar al sistema?</p>
-                  </div>
-
-                  <button
-                    onClick={() => navigate('/cashier')}
-                    className="w-full p-6 bg-gradient-to-r from-emerald-600/20 to-emerald-700/20 hover:from-emerald-600/40 hover:to-emerald-700/40 border border-emerald-400/30 hover:border-emerald-400/50 rounded-xl transition-all duration-300 group"
-                  >
-                    <div className="flex items-center gap-4">
-                      <div className="w-14 h-14 bg-emerald-600/30 rounded-xl flex items-center justify-center border border-emerald-400/40 group-hover:scale-110 transition-transform">
-                        <DollarSign className="w-7 h-7 text-emerald-400" />
-                      </div>
-                      <div className="text-left">
-                        <h4 className="text-lg text-emerald-100 font-medium">Soy Cajera</h4>
-                        <p className="text-emerald-300/60 text-sm">Gestión de efectivo y turnos</p>
-                      </div>
-                    </div>
-                  </button>
-
-                  <button
-                    onClick={() => navigate('/promoter')}
-                    className="w-full p-6 bg-gradient-to-r from-purple-600/20 to-purple-700/20 hover:from-purple-600/40 hover:to-purple-700/40 border border-purple-400/30 hover:border-purple-400/50 rounded-xl transition-all duration-300 group"
-                  >
-                    <div className="flex items-center gap-4">
-                      <div className="w-14 h-14 bg-purple-600/30 rounded-xl flex items-center justify-center border border-purple-400/40 group-hover:scale-110 transition-transform">
-                        <Wallet className="w-7 h-7 text-purple-400" />
-                      </div>
-                      <div className="text-left">
-                        <h4 className="text-lg text-purple-100 font-medium">Soy Promotor</h4>
-                        <p className="text-purple-300/60 text-sm">Control de premios y canguro</p>
-                      </div>
-                    </div>
-                  </button>
-
-                  <button
-                    onClick={() => navigate('/doorkeeper')}
-                    className="w-full p-6 bg-gradient-to-r from-cyan-600/20 to-cyan-700/20 hover:from-cyan-600/40 hover:to-cyan-700/40 border border-cyan-400/30 hover:border-cyan-400/50 rounded-xl transition-all duration-300 group"
-                  >
-                    <div className="flex items-center gap-4">
-                      <div className="w-14 h-14 bg-cyan-600/30 rounded-xl flex items-center justify-center border border-cyan-400/40 group-hover:scale-110 transition-transform">
-                        <Users className="w-7 h-7 text-cyan-400" />
-                      </div>
-                      <div className="text-left">
-                        <h4 className="text-lg text-cyan-100 font-medium">Soy Portero</h4>
-                        <p className="text-cyan-300/60 text-sm">Control de ingreso de clientes</p>
-                      </div>
-                    </div>
-                  </button>
-
-                  <button
-                    onClick={() => navigate('/kitchen')}
-                    className="w-full p-6 bg-gradient-to-r from-green-600/20 to-green-700/20 hover:from-green-600/40 hover:to-green-700/40 border border-green-400/30 hover:border-green-400/50 rounded-xl transition-all duration-300 group"
-                  >
-                    <div className="flex items-center gap-4">
-                      <div className="w-14 h-14 bg-green-600/30 rounded-xl flex items-center justify-center border border-green-400/40 group-hover:scale-110 transition-transform">
-                        <ChefHat className="w-7 h-7 text-green-400" />
-                      </div>
-                      <div className="text-left">
-                        <h4 className="text-lg text-green-100 font-medium">Soy Cocina</h4>
-                        <p className="text-green-300/60 text-sm">Conteo de inventario de productos</p>
-                      </div>
-                    </div>
-                  </button>
-
-                  <button
-                    onClick={() => navigate('/admin')}
-                    className="w-full p-6 bg-gradient-to-r from-blue-600/20 to-blue-700/20 hover:from-blue-600/40 hover:to-blue-700/40 border border-blue-400/30 hover:border-blue-400/50 rounded-xl transition-all duration-300 group"
-                  >
-                    <div className="flex items-center gap-4">
-                      <div className="w-14 h-14 bg-blue-600/30 rounded-xl flex items-center justify-center border border-blue-400/40 group-hover:scale-110 transition-transform">
-                        <LayoutDashboard className="w-7 h-7 text-blue-400" />
-                      </div>
-                      <div className="text-left">
-                        <h4 className="text-lg text-blue-100 font-medium">Soy Administrador</h4>
-                        <p className="text-blue-300/60 text-sm">Panel de control y supervisión</p>
-                      </div>
-                    </div>
-                  </button>
-
-                  <button
-                    onClick={() => setShowRoleSelect(false)}
-                    className="w-full py-3 text-purple-300/60 hover:text-purple-300 text-sm transition-colors"
-                  >
-                    ← Volver al login
-                  </button>
-                </div>
-              ) : (
-              <form onSubmit={handleSubmit} className="space-y-6">
-                {/* Email input */}
-                <div className="space-y-2.5">
-                  <label htmlFor="email" className="block text-sm text-purple-100/70 tracking-wide font-light ml-1">
-                    Correo Electrónico
-                  </label>
-                  <div className="relative group">
-                    <div className="absolute -inset-0.5 bg-gradient-to-r from-purple-500/40 to-emerald-500/40 rounded-xl opacity-0 group-focus-within:opacity-100 blur-sm transition-opacity duration-300" />
-                    <div className="relative">
-                      <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-purple-300/40 group-focus-within:text-purple-300/80 transition-colors duration-300" />
-                      <input
-                        type="email"
-                        id="email"
-                        name="email"
-                        value={formData.email}
-                        onChange={handleChange}
-                        className="w-full pl-12 pr-4 py-3.5 bg-black/40 backdrop-blur-sm border border-purple-400/20 rounded-xl text-white placeholder:text-gray-500/60 focus:outline-none focus:border-purple-400/50 focus:bg-black/60 transition-all duration-300 shadow-lg shadow-black/20"
-                        placeholder="tu.correo@casino.com"
-                        required
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Password input */}
-                <div className="space-y-2.5">
-                  <label htmlFor="password" className="block text-sm text-emerald-100/70 tracking-wide font-light ml-1">
-                    Contraseña
-                  </label>
-                  <div className="relative group">
-                    <div className="absolute -inset-0.5 bg-gradient-to-r from-emerald-500/40 to-purple-500/40 rounded-xl opacity-0 group-focus-within:opacity-100 blur-sm transition-opacity duration-300" />
-                    <div className="relative">
-                      <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-emerald-300/40 group-focus-within:text-emerald-300/80 transition-colors duration-300" />
-                      <input
-                        type="password"
-                        id="password"
-                        name="password"
-                        value={formData.password}
-                        onChange={handleChange}
-                        className="w-full pl-12 pr-4 py-3.5 bg-black/40 backdrop-blur-sm border border-emerald-400/20 rounded-xl text-white placeholder:text-gray-500/60 focus:outline-none focus:border-emerald-400/50 focus:bg-black/60 transition-all duration-300 shadow-lg shadow-black/20"
-                        placeholder="Ingresa tu contraseña"
-                        required
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Login button */}
-                <button
-                  type="submit"
-                  className="relative w-full mt-8 py-4 bg-gradient-to-r from-purple-600/90 via-fuchsia-600/90 to-emerald-600/90 hover:from-purple-600 hover:via-fuchsia-600 hover:to-emerald-600 text-white rounded-xl overflow-hidden group shadow-2xl shadow-purple-500/30 hover:shadow-purple-500/50 transition-all duration-500 backdrop-blur-sm"
-                >
-                  <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/20 to-transparent -translate-x-full group-hover:translate-x-full transition-transform duration-1000" />
-                  <span className="relative tracking-[0.2em] uppercase flex items-center justify-center gap-3 font-light text-sm">
-                    <Shield className="w-5 h-5" />
-                    Iniciar Sesión
-                    <Shield className="w-5 h-5" />
-                  </span>
-                </button>
-              </form>
-              )}
-
-              {/* Forgot password link */}
-              {!showRoleSelect && (
-              <div className="mt-7 text-center">
-                <button
-                  type="button"
-                  className="text-sm text-purple-200/40 hover:text-emerald-300/80 transition-colors duration-300 font-light tracking-wide"
-                >
-                  ¿Olvidaste tu contraseña?
-                </button>
-              </div>
-              )}
             </div>
 
-            {/* Bottom neon accent with animation */}
-            <div className="relative h-px overflow-hidden">
-              <div className="absolute inset-0 bg-gradient-to-r from-purple-400/40 via-fuchsia-400/40 to-emerald-400/40" />
-              <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/40 to-transparent -translate-x-full animate-[slide_4s_ease-in-out_infinite]" />
+            <div className="border-t border-purple-400/20 bg-black/20 p-6 sm:p-8 lg:border-l lg:border-t-0 lg:p-10">
+              <div className="mx-auto flex w-full max-w-md flex-col">
+                <div className="mb-6 flex rounded-2xl border border-purple-400/20 bg-black/30 p-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode('login');
+                      setFeedback(null);
+                    }}
+                    className={`flex-1 rounded-xl px-4 py-3 text-sm font-medium transition-all ${mode === 'login' ? 'bg-gradient-to-r from-purple-600/80 to-emerald-600/80 text-white shadow-lg shadow-purple-500/20' : 'text-purple-200/70 hover:text-white'}`}
+                  >
+                    Iniciar sesión
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode('register');
+                      setFeedback(null);
+                    }}
+                    className={`flex-1 rounded-xl px-4 py-3 text-sm font-medium transition-all ${mode === 'register' ? 'bg-gradient-to-r from-purple-600/80 to-emerald-600/80 text-white shadow-lg shadow-purple-500/20' : 'text-purple-200/70 hover:text-white'}`}
+                  >
+                    Crear cuenta
+                  </button>
+                </div>
+
+                {feedback && (
+                  <div className={`mb-4 rounded-xl border px-4 py-3 text-sm ${feedback.type === 'success' ? 'border-emerald-400/40 bg-emerald-500/10 text-emerald-200' : 'border-red-400/40 bg-red-500/10 text-red-200'}`}>
+                    {feedback.text}
+                  </div>
+                )}
+
+                {mode === 'login' ? (
+                  <form onSubmit={handleSubmit} className="space-y-5">
+                    <div className="space-y-2.5">
+                      <label htmlFor="username" className="ml-1 block text-sm font-light tracking-wide text-purple-100/70">
+                        Usuario
+                      </label>
+                      <div className="group relative">
+                        <div className="absolute -inset-0.5 rounded-xl bg-gradient-to-r from-purple-500/40 to-emerald-500/40 opacity-0 blur-sm transition-opacity duration-300 group-focus-within:opacity-100" />
+                        <div className="relative">
+                          <Mail className="absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-purple-300/40 transition-colors duration-300 group-focus-within:text-purple-300/80" />
+                          <input
+                            type="text"
+                            id="username"
+                            name="username"
+                            value={formData.username}
+                            onChange={handleLoginChange}
+                            className="w-full rounded-xl border border-purple-400/20 bg-black/40 py-3.5 pl-12 pr-4 text-white placeholder:text-gray-500/60 shadow-lg shadow-black/20 transition-all duration-300 focus:border-purple-400/50 focus:bg-black/60 focus:outline-none"
+                            placeholder="usuario o correo@casino.com"
+                            autoComplete="username"
+                            required
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      <label htmlFor="password" className="ml-1 block text-sm font-light tracking-wide text-emerald-100/70">
+                        Contraseña
+                      </label>
+                      <div className="group relative">
+                        <div className="absolute -inset-0.5 rounded-xl bg-gradient-to-r from-emerald-500/40 to-purple-500/40 opacity-0 blur-sm transition-opacity duration-300 group-focus-within:opacity-100" />
+                        <div className="relative">
+                          <Lock className="absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-emerald-300/40 transition-colors duration-300 group-focus-within:text-emerald-300/80" />
+                          <input
+                            type="password"
+                            id="password"
+                            name="password"
+                            value={formData.password}
+                            onChange={handleLoginChange}
+                            className="w-full rounded-xl border border-emerald-400/20 bg-black/40 py-3.5 pl-12 pr-4 text-white placeholder:text-gray-500/60 shadow-lg shadow-black/20 transition-all duration-300 focus:border-emerald-400/50 focus:bg-black/60 focus:outline-none"
+                            placeholder="Ingresa tu contraseña"
+                            autoComplete="current-password"
+                            required
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={isSubmitting}
+                      className="relative mt-2 w-full overflow-hidden rounded-xl bg-gradient-to-r from-purple-600/90 via-fuchsia-600/90 to-emerald-600/90 py-4 text-sm font-light uppercase tracking-[0.2em] text-white shadow-2xl shadow-purple-500/30 transition-all duration-500 hover:shadow-purple-500/50 disabled:opacity-70"
+                    >
+                      <div className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/20 to-transparent transition-transform duration-1000 group-hover:translate-x-full" />
+                      <span className="relative flex items-center justify-center gap-3">
+                        <Shield className="h-5 w-5" />
+                        {isSubmitting ? 'Ingresando...' : 'Iniciar Sesión'}
+                        <Shield className="h-5 w-5" />
+                      </span>
+                    </button>
+                  </form>
+                ) : (
+                  <form onSubmit={handleRegister} className="space-y-5">
+                    <div className="space-y-2.5">
+                      <label htmlFor="registerUsername" className="ml-1 block text-sm font-light tracking-wide text-purple-100/70">
+                        Nombre de usuario
+                      </label>
+                      <div className="group relative">
+                        <div className="absolute -inset-0.5 rounded-xl bg-gradient-to-r from-purple-500/40 to-emerald-500/40 opacity-0 blur-sm transition-opacity duration-300 group-focus-within:opacity-100" />
+                        <div className="relative">
+                          <Mail className="absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-purple-300/40 transition-colors duration-300 group-focus-within:text-purple-300/80" />
+                          <input
+                            type="text"
+                            id="registerUsername"
+                            name="username"
+                            value={registerData.username}
+                            onChange={handleRegisterChange}
+                            className="w-full rounded-xl border border-purple-400/20 bg-black/40 py-3.5 pl-12 pr-4 text-white placeholder:text-gray-500/60 shadow-lg shadow-black/20 transition-all duration-300 focus:border-purple-400/50 focus:bg-black/60 focus:outline-none"
+                            placeholder="Elige un usuario"
+                            required
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      <label htmlFor="registerEmail" className="ml-1 block text-sm font-light tracking-wide text-purple-100/70">
+                        Correo electrónico
+                      </label>
+                      <div className="group relative">
+                        <div className="absolute -inset-0.5 rounded-xl bg-gradient-to-r from-purple-500/40 to-emerald-500/40 opacity-0 blur-sm transition-opacity duration-300 group-focus-within:opacity-100" />
+                        <div className="relative">
+                          <Mail className="absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-purple-300/40 transition-colors duration-300 group-focus-within:text-purple-300/80" />
+                          <input
+                            type="email"
+                            id="registerEmail"
+                            name="email"
+                            value={registerData.email}
+                            onChange={handleRegisterChange}
+                            className="w-full rounded-xl border border-purple-400/20 bg-black/40 py-3.5 pl-12 pr-4 text-white placeholder:text-gray-500/60 shadow-lg shadow-black/20 transition-all duration-300 focus:border-purple-400/50 focus:bg-black/60 focus:outline-none"
+                            placeholder="tu.correo@casino.com"
+                            required
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      <label htmlFor="registerRole" className="ml-1 block text-sm font-light tracking-wide text-emerald-100/70">
+                        Rol de acceso
+                      </label>
+                      <div className="group relative">
+                        <select
+                          id="registerRole"
+                          name="role"
+                          value={registerData.role}
+                          onChange={handleRegisterChange}
+                          className="w-full rounded-xl border border-emerald-400/20 bg-black/40 py-3.5 px-4 text-white shadow-lg shadow-black/20 transition-all duration-300 focus:border-emerald-400/50 focus:bg-black/60 focus:outline-none"
+                        >
+                          <option value="cashier" className="bg-black text-white">Cajero</option>
+                          <option value="promoter" className="bg-black text-white">Promotor</option>
+                          <option value="doorkeeper" className="bg-black text-white">Portero</option>
+                          <option value="kitchen" className="bg-black text-white">Cocina</option>
+                          <option value="admin" className="bg-black text-white">Administrador</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      <label htmlFor="registerPassword" className="ml-1 block text-sm font-light tracking-wide text-emerald-100/70">
+                        Contraseña
+                      </label>
+                      <div className="group relative">
+                        <div className="absolute -inset-0.5 rounded-xl bg-gradient-to-r from-emerald-500/40 to-purple-500/40 opacity-0 blur-sm transition-opacity duration-300 group-focus-within:opacity-100" />
+                        <div className="relative">
+                          <Lock className="absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-emerald-300/40 transition-colors duration-300 group-focus-within:text-emerald-300/80" />
+                          <input
+                            type="password"
+                            id="registerPassword"
+                            name="password"
+                            value={registerData.password}
+                            onChange={handleRegisterChange}
+                            className="w-full rounded-xl border border-emerald-400/20 bg-black/40 py-3.5 pl-12 pr-4 text-white placeholder:text-gray-500/60 shadow-lg shadow-black/20 transition-all duration-300 focus:border-emerald-400/50 focus:bg-black/60 focus:outline-none"
+                            placeholder="Mínimo 8 caracteres"
+                            required
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      <label htmlFor="confirmPassword" className="ml-1 block text-sm font-light tracking-wide text-emerald-100/70">
+                        Confirmar contraseña
+                      </label>
+                      <div className="group relative">
+                        <div className="absolute -inset-0.5 rounded-xl bg-gradient-to-r from-emerald-500/40 to-purple-500/40 opacity-0 blur-sm transition-opacity duration-300 group-focus-within:opacity-100" />
+                        <div className="relative">
+                          <Lock className="absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-emerald-300/40 transition-colors duration-300 group-focus-within:text-emerald-300/80" />
+                          <input
+                            type="password"
+                            id="confirmPassword"
+                            name="confirmPassword"
+                            value={registerData.confirmPassword}
+                            onChange={handleRegisterChange}
+                            className="w-full rounded-xl border border-emerald-400/20 bg-black/40 py-3.5 pl-12 pr-4 text-white placeholder:text-gray-500/60 shadow-lg shadow-black/20 transition-all duration-300 focus:border-emerald-400/50 focus:bg-black/60 focus:outline-none"
+                            placeholder="Repite la contraseña"
+                            required
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={isSubmitting}
+                      className="relative mt-2 w-full overflow-hidden rounded-xl bg-gradient-to-r from-purple-600/90 via-fuchsia-600/90 to-emerald-600/90 py-4 text-sm font-light uppercase tracking-[0.2em] text-white shadow-2xl shadow-purple-500/30 transition-all duration-500 hover:shadow-purple-500/50 disabled:opacity-70"
+                    >
+                      <div className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/20 to-transparent transition-transform duration-1000 group-hover:translate-x-full" />
+                      <span className="relative flex items-center justify-center gap-3">
+                        <Shield className="h-5 w-5" />
+                        {isSubmitting ? 'Creando cuenta...' : 'Crear cuenta'}
+                        <Shield className="h-5 w-5" />
+                      </span>
+                    </button>
+                  </form>
+                )}
+
+                <div className="mt-6 text-center text-xs uppercase tracking-[0.2em] text-purple-200/40">
+                  Conexión segura encriptada
+                </div>
+              </div>
             </div>
           </div>
-        </div>
-
-        {/* Secure connection indicator with neon */}
-        <div className="mt-8 flex items-center justify-center gap-3 text-purple-200/40">
-          <div className="flex items-center gap-2">
-            <div className="w-2 h-2 bg-emerald-400/70 rounded-full animate-pulse shadow-lg shadow-emerald-400/30" />
-            <Lock className="w-4 h-4" />
-          </div>
-          <span className="text-xs tracking-wide font-light">Conexión Segura Encriptada</span>
         </div>
       </div>
-
-      <style>{`
-        @keyframes slide {
-          0%, 100% {
-            transform: translateX(-100%);
-          }
-          50% {
-            transform: translateX(100%);
-          }
-        }
-      `}</style>
     </div>
   );
 }
