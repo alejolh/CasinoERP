@@ -18,6 +18,7 @@ import {
   CalendarClock,
   ClipboardCheck,
   ListChecks,
+  Eye,
 } from "lucide-react";
 import { toast } from "sonner";
 import RegisterAwardModal from "../components/RegisterAwardModal";
@@ -406,43 +407,69 @@ export default function PromoterDashboard() {
         {isShiftOpen && (
           <nav
             aria-label="Acciones rápidas del promotor"
-            className="grid grid-cols-3 gap-2 px-3 pb-3 sm:px-6"
+            className="space-y-2 px-3 pb-3 sm:px-6"
           >
-            <button
-              type="button"
-              onClick={() => setShowPaperBases(true)}
-              className="flex min-h-20 flex-col items-center justify-center gap-1 rounded-xl border border-emerald-400/30 bg-gradient-to-br from-emerald-600/25 to-emerald-950/30 px-2 text-emerald-100 shadow-lg shadow-emerald-950/30 transition-colors hover:bg-emerald-600/30"
-            >
-              <TrendingUp className="h-5 w-5 text-emerald-300" />
-              <span className="text-center text-[11px] font-semibold leading-tight">
-                Bases recibidas
-              </span>
-              <span className="text-[10px] text-emerald-200/60">
-                {bases.length} registradas
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowPaperAwards(true)}
-              className="flex min-h-20 flex-col items-center justify-center gap-1 rounded-xl border border-amber-400/30 bg-gradient-to-br from-amber-600/20 to-amber-950/30 px-2 text-amber-100 shadow-lg shadow-amber-950/30 transition-colors hover:bg-amber-600/30"
-            >
-              <ListChecks className="h-5 w-5 text-amber-300" />
-              <span className="text-center text-[11px] font-semibold leading-tight">
-                Premios pagados
-              </span>
-              <span className="text-[10px] text-amber-200/60">
-                {awards.filter((award) => award.paperChecked).length}/{awards.length} pasados
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowCloseShiftModal(true)}
-              className="flex min-h-20 flex-col items-center justify-center gap-1 rounded-xl border border-fuchsia-400/30 bg-gradient-to-br from-fuchsia-600/20 to-fuchsia-950/30 px-2 text-fuchsia-100 shadow-lg shadow-fuchsia-950/30 transition-colors hover:bg-fuchsia-600/30"
-            >
-              <FileCheck className="h-5 w-5 text-fuchsia-300" />
-              <span className="text-xs font-semibold">Cerrar turno</span>
-              <span className="text-[10px] text-fuchsia-200/60">Entrega y cuadre</span>
-            </button>
+            <div className="grid grid-cols-3 gap-2">
+              <button
+                type="button"
+                onClick={() => setShowPaperBases(true)}
+                className="flex min-h-20 flex-col items-center justify-center gap-1 rounded-xl border border-emerald-400/30 bg-gradient-to-br from-emerald-600/25 to-emerald-950/30 px-2 text-emerald-100 shadow-lg shadow-emerald-950/30 transition-colors hover:bg-emerald-600/30"
+              >
+                <TrendingUp className="h-5 w-5 text-emerald-300" />
+                <span className="text-center text-[11px] font-semibold leading-tight">
+                  Bases recibidas
+                </span>
+                <span className="text-[10px] text-emerald-200/60">
+                  {bases.length} registradas
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowPaperAwards(true)}
+                className="flex min-h-20 flex-col items-center justify-center gap-1 rounded-xl border border-amber-400/30 bg-gradient-to-br from-amber-600/20 to-amber-950/30 px-2 text-amber-100 shadow-lg shadow-amber-950/30 transition-colors hover:bg-amber-600/30"
+              >
+                <ListChecks className="h-5 w-5 text-amber-300" />
+                <span className="text-center text-[11px] font-semibold leading-tight">
+                  Premios pagados
+                </span>
+                <span className="text-[10px] text-amber-200/60">
+                  {awards.filter((award) => award.paperChecked).length}/{awards.length} pasados
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowCloseShiftModal(true)}
+                className="flex min-h-20 flex-col items-center justify-center gap-1 rounded-xl border border-fuchsia-400/30 bg-gradient-to-br from-fuchsia-600/20 to-fuchsia-950/30 px-2 text-fuchsia-100 shadow-lg shadow-fuchsia-950/30 transition-colors hover:bg-fuchsia-600/30"
+              >
+                <FileCheck className="h-5 w-5 text-fuchsia-300" />
+                <span className="text-xs font-semibold">Cerrar turno</span>
+                <span className="text-[10px] text-fuchsia-200/60">Entrega y cuadre</span>
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingBase(null);
+                  setShowAddBaseModal(true);
+                }}
+                className="flex min-h-11 items-center justify-center gap-2 rounded-lg border border-emerald-400/30 bg-emerald-600/10 px-2 text-xs font-medium text-emerald-100 transition-colors hover:bg-emerald-600/20 sm:text-sm"
+              >
+                <Plus className="h-4 w-4" />
+                Registrar base
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingAward(null);
+                  setShowRegisterAwardModal(true);
+                }}
+                className="flex min-h-11 items-center justify-center gap-2 rounded-lg border border-purple-400/30 bg-purple-600/10 px-2 text-xs font-medium text-purple-100 transition-colors hover:bg-purple-600/20 sm:text-sm"
+              >
+                <Plus className="h-4 w-4" />
+                Registrar premio
+              </button>
+            </div>
           </nav>
         )}
       </header>
@@ -515,28 +542,45 @@ export default function PromoterDashboard() {
             <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-emerald-400/40 to-transparent" />
 
             <div className="p-4 sm:p-6">
-              <div className="flex items-center justify-between gap-2 mb-4 sm:mb-6">
-                <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 bg-emerald-600/20 rounded-xl flex items-center justify-center border border-emerald-400/30">
+              <div className="mb-4 flex items-center justify-between gap-2 sm:mb-6">
+                <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-emerald-400/30 bg-emerald-600/20">
                     <TrendingUp className="w-6 h-6 text-emerald-400" />
                   </div>
-                  <div>
-                    <h2 className="text-lg sm:text-2xl text-emerald-100 tracking-wide">
+                  <div className="min-w-0">
+                    <h2 className="text-base tracking-wide text-emerald-100 sm:text-2xl">
                       💰 Mis Bases Recibidas
                     </h2>
-                    <p className="text-emerald-300/50 text-sm">
+                    <p className="text-xs text-emerald-300/50 sm:text-sm">
                       Dinero que me ha entregado la cajera
                     </p>
                   </div>
                 </div>
 
-                <button
-                  onClick={() => setShowAddBaseModal(true)}
-                  className="hidden sm:flex items-center gap-2 px-4 py-2 bg-emerald-600/20 hover:bg-emerald-600/40 border border-emerald-400/30 hover:border-emerald-400/50 rounded-lg transition-all"
-                >
-                  <Plus className="w-4 h-4 text-emerald-400" />
-                  <span className="text-emerald-300 text-sm">Añadir Base</span>
-                </button>
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    aria-label="Ver todas las bases recibidas"
+                    onClick={() => setShowPaperBases(true)}
+                    className="flex h-11 w-11 items-center justify-center rounded-lg border border-emerald-400/30 bg-emerald-600/10 text-emerald-200 transition-colors hover:bg-emerald-600/20"
+                  >
+                    <Eye className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Registrar base recibida"
+                    onClick={() => {
+                      setEditingBase(null);
+                      setShowAddBaseModal(true);
+                    }}
+                    className="flex h-11 w-11 items-center justify-center rounded-lg border border-emerald-400/30 bg-emerald-600/10 text-emerald-200 transition-colors hover:bg-emerald-600/20 sm:h-auto sm:w-auto sm:gap-2 sm:px-4 sm:py-2"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span className="sr-only sm:not-sr-only sm:text-sm">
+                      Añadir base
+                    </span>
+                  </button>
+                </div>
               </div>
 
               {/* Tabla de bases */}
@@ -645,33 +689,45 @@ export default function PromoterDashboard() {
             <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-purple-400/40 to-transparent" />
 
             <div className="p-4 sm:p-6">
-              <div className="flex items-center justify-between gap-2 mb-4 sm:mb-6">
-                <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 bg-purple-600/20 rounded-xl flex items-center justify-center border border-purple-400/30">
+              <div className="mb-4 flex items-center justify-between gap-2 sm:mb-6">
+                <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-purple-400/30 bg-purple-600/20">
                     <AwardIcon className="w-6 h-6 text-purple-400" />
                   </div>
-                  <div>
-                    <h2 className="text-lg sm:text-2xl text-purple-100 tracking-wide">
+                  <div className="min-w-0">
+                    <h2 className="text-base tracking-wide text-purple-100 sm:text-2xl">
                       🎁 Premios Pagados
                     </h2>
-                    <p className="text-purple-300/50 text-sm">
+                    <p className="text-xs text-purple-300/50 sm:text-sm">
                       Dinero que he entregado a clientes
                     </p>
                   </div>
                 </div>
 
-                <button
-                  onClick={() => {
-                    setEditingAward(null);
-                    setShowRegisterAwardModal(true);
-                  }}
-                  className="hidden sm:flex items-center gap-2 px-4 py-2 bg-purple-600/20 hover:bg-purple-600/40 border border-purple-400/30 hover:border-purple-400/50 rounded-lg transition-all"
-                >
-                  <Plus className="w-4 h-4 text-purple-400" />
-                  <span className="text-purple-300 text-sm">
-                    Registrar Premio
-                  </span>
-                </button>
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    aria-label="Ver todos los premios pagados"
+                    onClick={() => setShowPaperAwards(true)}
+                    className="flex h-11 w-11 items-center justify-center rounded-lg border border-amber-400/30 bg-amber-600/10 text-amber-200 transition-colors hover:bg-amber-600/20"
+                  >
+                    <Eye className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Registrar premio pagado"
+                    onClick={() => {
+                      setEditingAward(null);
+                      setShowRegisterAwardModal(true);
+                    }}
+                    className="flex h-11 w-11 items-center justify-center rounded-lg border border-purple-400/30 bg-purple-600/10 text-purple-200 transition-colors hover:bg-purple-600/20 sm:h-auto sm:w-auto sm:gap-2 sm:px-4 sm:py-2"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span className="sr-only sm:not-sr-only sm:text-sm">
+                      Registrar premio
+                    </span>
+                  </button>
+                </div>
               </div>
 
               {/* Tabla de premios */}
