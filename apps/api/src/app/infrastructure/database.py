@@ -90,6 +90,9 @@ def _build_engine():
 
 
 def _seed_users(db: Session) -> None:
+    if settings.environment.lower() == "production":
+        return
+
     from app.domains.users.repository import UserRepository
 
     repository = UserRepository(db)

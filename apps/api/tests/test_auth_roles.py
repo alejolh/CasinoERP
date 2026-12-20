@@ -73,6 +73,46 @@ class AuthRoleTests(unittest.TestCase):
         self.assertEqual(cashier_response.status_code, 403)
         self.assertEqual(admin_response.status_code, 200)
 
+    def test_audit_events_are_admin_only(self) -> None:
+        promoter_login = self.client.post(
+            "/api/v1/auth/login",
+            json={"username": "promoter", "password": "promoter123"},
+        )
+        admin_login = self.client.post(
+            "/api/v1/auth/login",
+            json={"username": "admin", "password": "admin12345"},
+        )
+
+        promoter_response = self.client.get(
+            "/api/v1/audit/events",
+            headers={
+                "Authorization": f"Bearer {promoter_login.json()['access_token']}"
+            },
+        )
+        admin_response = self.client.get(
+            "/api/v1/audit/events",
+            headers={"Authorization": f"Bearer {admin_login.json()['access_token']}"},
+        )
+
+        self.assertEqual(promoter_response.status_code, 403)
+        self.assertEqual(admin_response.status_code, 200)
+
+    def test_kitchen_and_door_endpoints_reject_promoters(self) -> None:
+        promoter_login = self.client.post(
+            "/api/v1/auth/login",
+            json={"username": "promoter", "password": "promoter123"},
+        )
+        token = promoter_login.json()["access_token"]
+        headers = {"Authorization": f"Bearer {token}"}
+
+        kitchen_response = self.client.get(
+            "/api/v1/kitchen/state", headers=headers
+        )
+        door_response = self.client.get("/api/v1/door/state", headers=headers)
+
+        self.assertEqual(kitchen_response.status_code, 403)
+        self.assertEqual(door_response.status_code, 403)
+
     def test_admin_can_create_and_deactivate_another_admin(self) -> None:
         admin_login = self.client.post(
             "/api/v1/auth/login",

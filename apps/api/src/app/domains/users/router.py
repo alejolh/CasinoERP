@@ -84,7 +84,7 @@ door_router = APIRouter()
 @kitchen_router.get("/state")
 def kitchen_state(
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(get_current_user)],
+    user: Annotated[User, Depends(require_roles("kitchen"))],
 ) -> dict[str, Any]:
     return ops.get_kitchen(db, user)
 
@@ -93,7 +93,7 @@ def kitchen_state(
 def kitchen_save(
     payload: KitchenSaveRequest,
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(get_current_user)],
+    user: Annotated[User, Depends(require_roles("kitchen"))],
 ) -> dict[str, Any]:
     return ops.save_kitchen(db, user, payload)
 
@@ -101,7 +101,7 @@ def kitchen_save(
 @door_router.get("/state")
 def door_state(
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(get_current_user)],
+    user: Annotated[User, Depends(require_roles("doorkeeper"))],
 ) -> dict[str, Any]:
     return ops.get_door_state(db, user)
 
@@ -110,7 +110,7 @@ def door_state(
 def door_act(
     payload: DoorActionRequest,
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(get_current_user)],
+    user: Annotated[User, Depends(require_roles("doorkeeper"))],
 ) -> dict[str, Any]:
     try:
         return ops.door_action(db, user, payload)

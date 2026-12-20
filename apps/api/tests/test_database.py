@@ -2,14 +2,18 @@ import os
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
 
 os.environ["ENVIRONMENT"] = "test"
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from app.infrastructure.database import _normalize_postgres_url
+from app.core.config import settings
+from app.domains.users.models import User
+from app.infrastructure.database import Base, _normalize_postgres_url, _seed_users
 
 
 class PostgresUrlTests(unittest.TestCase):
@@ -42,3 +46,14 @@ class PostgresUrlTests(unittest.TestCase):
             _normalize_postgres_url(url),
             "postgresql+psycopg2://user:pass@db.example/neondb?sslmode=require",
         )
+
+    def test_default_users_are_not_seeded_in_production(self) -> None:
+        engine = create_engine("sqlite:///:memory:")
+        Base.metadata.create_all(engine)
+        try:
+            with Session(engine) as db:
+                with patch.object(settings, "environment", "production"):
+                    _seed_users(db)
+                self.assertEqual(db.query(User).count(), 0)
+        finally:
+            engine.dispose()
