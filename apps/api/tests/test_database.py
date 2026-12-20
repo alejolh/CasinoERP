@@ -1,6 +1,7 @@
 import os
 import sys
 import unittest
+from datetime import date, datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -13,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from app.core.config import settings
 from app.domains.users.models import User
+from app.domains.operations.schemas import business_now, business_today
 from app.infrastructure.database import Base, _normalize_postgres_url, _seed_users
 
 
@@ -57,3 +59,10 @@ class PostgresUrlTests(unittest.TestCase):
                 self.assertEqual(db.query(User).count(), 0)
         finally:
             engine.dispose()
+
+    def test_business_time_uses_colombia_timezone(self) -> None:
+        utc_instant = datetime(2026, 12, 20, 2, 0, tzinfo=timezone.utc)
+
+        self.assertEqual(business_now(utc_instant).date(), date(2026, 12, 19))
+        self.assertEqual(business_now(utc_instant).strftime("%H:%M"), "21:00")
+        self.assertEqual(business_today(), business_now().date())

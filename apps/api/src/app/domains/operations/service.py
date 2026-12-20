@@ -32,6 +32,7 @@ from app.domains.operations.schemas import (
     RegisterBonusRequest,
     RenamePromoterRequest,
     SaleRequest,
+    business_today,
     time_now_label,
 )
 from app.domains.users.models import User
@@ -72,7 +73,7 @@ def get_actor(db: Session, username: str) -> User:
 
 
 def get_or_create_business_day(db: Session, actor: User | None = None) -> BusinessDay:
-    today = date.today()
+    today = business_today()
     day = db.query(BusinessDay).filter(BusinessDay.day_date == today).first()
     if day is None:
         day = BusinessDay(
@@ -627,7 +628,7 @@ def close_shift(db: Session, actor: User, payload: CloseShiftRequest) -> dict[st
             observations=payload.vale.observations,
             signature=payload.vale.signature,
             closing_signature=closing_signature,
-            date_label=payload.vale.date or date.today().isoformat(),
+            date_label=payload.vale.date or business_today().isoformat(),
             time_label=payload.vale.time or time_now_label(),
         )
         db.add(vale)
@@ -1043,7 +1044,7 @@ def door_action(db: Session, actor: User, payload: DoorActionRequest) -> dict[st
 
 def list_machine_readings_today(db: Session) -> list[dict[str, Any]]:
     """Retorna los contadores de máquinas registrados hoy (solo lectura, sin crear día)."""
-    today = date.today()
+    today = business_today()
     day = db.query(BusinessDay).filter(BusinessDay.day_date == today).first()
     if not day:
         return []
@@ -1068,7 +1069,7 @@ def list_machine_readings_today(db: Session) -> list[dict[str, Any]]:
 
 def get_admin_monitor(db: Session) -> dict[str, Any]:
     """Estado de caja del día para el administrador (sin crear turno ni día)."""
-    today = date.today()
+    today = business_today()
     day = db.query(BusinessDay).filter(BusinessDay.day_date == today).first()
     if not day:
         return {

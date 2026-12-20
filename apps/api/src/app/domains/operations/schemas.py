@@ -1,11 +1,23 @@
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field
 
+BUSINESS_TIMEZONE = ZoneInfo("America/Bogota")
+
+
+def business_now(now: datetime | None = None) -> datetime:
+    instant = now if now is not None else datetime.now(timezone.utc)
+    return instant.astimezone(BUSINESS_TIMEZONE)
+
+
+def business_today() -> date:
+    return business_now().date()
+
 
 def time_now_label() -> str:
-    return datetime.now().strftime("%H:%M")
+    return business_now().strftime("%H:%M")
 
 
 class ValePayload(BaseModel):
