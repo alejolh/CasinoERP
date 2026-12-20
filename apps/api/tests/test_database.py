@@ -5,6 +5,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
+from alembic.config import Config
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
@@ -19,6 +20,22 @@ from app.infrastructure.database import Base, _normalize_postgres_url, _seed_use
 
 
 class PostgresUrlTests(unittest.TestCase):
+    def test_alembic_uses_the_installed_postgres_driver(self) -> None:
+        config = Config()
+        database_url = _normalize_postgres_url(
+            "postgresql://user:pa%40ss@db.example/neondb?sslmode=require"
+        )
+        config.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
+        engine = create_engine(config.get_main_option("sqlalchemy.url"))
+        try:
+            self.assertEqual(engine.dialect.driver, "psycopg2")
+            self.assertEqual(
+                config.get_main_option("sqlalchemy.url"),
+                "postgresql+psycopg2://user:pa%40ss@db.example/neondb?sslmode=require",
+            )
+        finally:
+            engine.dispose()
+
     def test_psycopg3_url_is_normalized_to_installed_driver(self) -> None:
         url = "postgresql+psycopg://user:pass@db.example/neondb?sslmode=require"
 
