@@ -22,6 +22,14 @@ def _sqlite_url_for_dev() -> str:
     return f"sqlite:///{db_path.as_posix()}"
 
 
+def _normalize_postgres_url(url: str) -> str:
+    if url.startswith("postgres://"):
+        return "postgresql://" + url[len("postgres://") :]
+    if url.startswith("postgresql+psycopg://"):
+        return "postgresql://" + url[len("postgresql+psycopg://") :]
+    return url
+
+
 def _build_engine():
     if settings.is_test:
         return create_engine(
@@ -44,9 +52,8 @@ def _build_engine():
         )
     # ─────────────────────────────────────────────────────────────────────────
 
-    # Neon / algunos hosts entregan postgres:// — SQLAlchemy 2 espera postgresql://
-    if url.startswith("postgres://"):
-        url = "postgresql://" + url[len("postgres://") :]
+    # Use psycopg2, the PostgreSQL driver installed by the API image.
+    url = _normalize_postgres_url(url)
 
     if not url.startswith("postgresql"):
         raise RuntimeError(
