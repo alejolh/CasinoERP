@@ -21,16 +21,24 @@ class PostgresUrlTests(unittest.TestCase):
         try:
             self.assertEqual(
                 normalized_url,
-                "postgresql://user:pass@db.example/neondb?sslmode=require",
+                "postgresql+psycopg2://user:pass@db.example/neondb?sslmode=require",
             )
             self.assertEqual(engine.dialect.driver, "psycopg2")
         finally:
             engine.dispose()
+
+    def test_async_psycopg_url_uses_installed_sync_driver(self) -> None:
+        url = "postgresql+psycopg_async://user:pass@db.example/neondb"
+
+        self.assertEqual(
+            _normalize_postgres_url(url),
+            "postgresql+psycopg2://user:pass@db.example/neondb",
+        )
 
     def test_legacy_postgres_scheme_is_normalized(self) -> None:
         url = "postgres://user:pass@db.example/neondb?sslmode=require"
 
         self.assertEqual(
             _normalize_postgres_url(url),
-            "postgresql://user:pass@db.example/neondb?sslmode=require",
+            "postgresql+psycopg2://user:pass@db.example/neondb?sslmode=require",
         )

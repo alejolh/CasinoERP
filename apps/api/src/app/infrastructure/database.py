@@ -3,6 +3,7 @@ from pathlib import Path
 
 from app.core.config import settings
 from sqlalchemy import create_engine
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, declarative_base, sessionmaker
 
 Base = declarative_base()
@@ -23,10 +24,15 @@ def _sqlite_url_for_dev() -> str:
 
 
 def _normalize_postgres_url(url: str) -> str:
-    if url.startswith("postgres://"):
-        return "postgresql://" + url[len("postgres://") :]
-    if url.startswith("postgresql+psycopg://"):
-        return "postgresql://" + url[len("postgresql+psycopg://") :]
+    if url.lower().startswith("postgres://"):
+        url = "postgresql://" + url[len("postgres://") :]
+
+    parsed_url = make_url(url)
+    if parsed_url.drivername.split("+", 1)[0].lower() == "postgresql":
+        return parsed_url.set(drivername="postgresql+psycopg2").render_as_string(
+            hide_password=False
+        )
+
     return url
 
 
