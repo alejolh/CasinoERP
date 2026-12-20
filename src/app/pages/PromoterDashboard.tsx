@@ -74,6 +74,9 @@ export default function PromoterDashboard() {
 
   // Premios pagados
   const [awards, setAwards] = useState<Award[]>([]);
+  const paperCheckQueue = useRef(new Map<number, Promise<void>>());
+  const pendingPaperChecks = useRef(new Map<number, boolean>());
+  const confirmedPaperChecks = useRef(new Map<number, boolean>());
 
   const [showRegisterAwardModal, setShowRegisterAwardModal] = useState(false);
   const [showCloseShiftModal, setShowCloseShiftModal] = useState(false);
@@ -100,6 +103,12 @@ export default function PromoterDashboard() {
     setPromoterShift(state.promoter);
     setBases(state.promoter.bases);
     setAwards(state.promoter.awards);
+    confirmedPaperChecks.current = new Map(
+      state.promoter.awards.map((award) => [
+        award.id,
+        Boolean(award.paperChecked),
+      ]),
+    );
     setMachineCounters(state.machineCounters);
   };
 
@@ -316,16 +325,53 @@ export default function PromoterDashboard() {
     }
   };
 
-  const handlePaperCheck = async (awardId: number, checked: boolean) => {
-    try {
-      setApiError(null);
-      applyPromoterState(await setAwardPaperCheck(awardId, checked));
-    } catch (err) {
-      const message =
-        err instanceof Error ? err.message : "No se pudo guardar la marca";
-      setApiError(message);
-      toast.error("No se pudo guardar la marca", { description: message });
-    }
+  const handlePaperCheck = (awardId: number, checked: boolean) => {
+    setApiError(null);
+    setAwards((current) =>
+      current.map((award) =>
+        award.id === awardId ? { ...award, paperChecked: checked } : award,
+      ),
+    );
+    pendingPaperChecks.current.set(awardId, checked);
+
+    const queuedSave = paperCheckQueue.current.get(awardId);
+    if (queuedSave) return queuedSave;
+
+    const saveLatestChecks = async () => {
+      try {
+        while (pendingPaperChecks.current.has(awardId)) {
+          const nextValue = pendingPaperChecks.current.get(awardId)!;
+          pendingPaperChecks.current.delete(awardId);
+          try {
+            await setAwardPaperCheck(awardId, nextValue);
+            confirmedPaperChecks.current.set(awardId, nextValue);
+          } catch (err) {
+            if (!pendingPaperChecks.current.has(awardId)) throw err;
+          }
+        }
+      } catch (err) {
+        pendingPaperChecks.current.delete(awardId);
+        const message =
+          err instanceof Error ? err.message : "No se pudo guardar la marca";
+        const confirmedValue =
+          confirmedPaperChecks.current.get(awardId) ?? false;
+        setAwards((current) =>
+          current.map((award) =>
+            award.id === awardId
+              ? { ...award, paperChecked: confirmedValue }
+              : award,
+          ),
+        );
+        setApiError(message);
+        toast.error("No se pudo guardar la marca", { description: message });
+      } finally {
+        paperCheckQueue.current.delete(awardId);
+      }
+    };
+
+    const savePromise = saveLatestChecks();
+    paperCheckQueue.current.set(awardId, savePromise);
+    return savePromise;
   };
 
   const isShiftOpen = promoterShift?.status === "open";
@@ -1396,10 +1442,6 @@ export default function PromoterDashboard() {
             setEditingAward(null);
             setShowRegisterAwardModal(true);
           }}
-          onEdit={(award) => {
-            setShowPaperAwards(false);
-            handleEditAward(award);
-          }}
         />
       )}
       {showPaperBases && (
@@ -1410,10 +1452,6 @@ export default function PromoterDashboard() {
             setShowPaperBases(false);
             setEditingBase(null);
             setShowAddBaseModal(true);
-          }}
-          onEdit={(base) => {
-            setShowPaperBases(false);
-            handleEditBase(base);
           }}
         />
       )}
@@ -1426,13 +1464,11 @@ function AwardPaperListModal({
   onClose,
   onToggle,
   onAdd,
-  onEdit,
 }: {
   awards: Award[];
   onClose: () => void;
   onToggle: (awardId: number, checked: boolean) => Promise<void>;
   onAdd: () => void;
-  onEdit: (award: Award) => void;
 }) {
   const copiedCount = awards.filter((award) => award.paperChecked).length;
   const sortedAwards = [...awards].sort((a, b) => a.id - b.id);
@@ -1451,7 +1487,7 @@ function AwardPaperListModal({
               Pasar premios a la hoja física
             </h2>
             <p className="mt-1 text-sm text-amber-200/60">
-              En orden de registro · hora · # máquina · valor
+              Hora · número de máquina · valor del premio
             </p>
             <p className="mt-2 text-xs text-amber-300">
               {copiedCount} de {awards.length} pasados ·{" "}
@@ -1483,68 +1519,76 @@ function AwardPaperListModal({
               Todavía no hay premios registrados en este turno.
             </p>
           ) : (
-            <ol className="space-y-2">
-              {sortedAwards.map((award, index) => {
-                const checked = Boolean(award.paperChecked);
-                return (
-                  <li
-                    key={award.id}
-                    className={`grid grid-cols-[1.75rem_minmax(0,1fr)_auto_auto] items-center gap-2 rounded-xl border p-3 ${
-                      checked
-                        ? "border-emerald-400/30 bg-emerald-950/30"
-                        : "border-amber-400/20 bg-black/50"
-                    }`}
-                  >
-                    <span className="text-xs text-white/40">
-                      {index + 1}.
-                    </span>
-                    <div className="min-w-0">
-                      <p className="text-xs text-white/55">
-                        {award.time} <span aria-hidden="true">·</span> Máquina #
-                        {award.machine}
-                      </p>
-                      <p className="truncate font-mono text-lg font-semibold text-amber-100">
-                        {formatCOP(award.amount)}
-                      </p>
-                      <p
-                        className={`text-xs ${checked ? "text-emerald-300" : "text-amber-200/60"}`}
+            <div className="overflow-hidden rounded-xl border border-amber-400/20">
+              <table className="w-full table-fixed border-collapse text-left">
+                <thead className="sticky top-0 z-10 bg-amber-950">
+                  <tr>
+                    <th className="w-[21%] border-b border-r border-amber-400/20 px-1.5 py-3 text-xs font-semibold text-amber-200 sm:px-3">
+                      Hora
+                    </th>
+                    <th className="w-[25%] border-b border-r border-amber-400/20 px-1.5 py-3 text-xs font-semibold text-amber-200 sm:px-3">
+                      Nº máquina
+                    </th>
+                    <th className="w-[36%] border-b border-r border-amber-400/20 px-1.5 py-3 text-right text-xs font-semibold text-amber-200 sm:px-3">
+                      Valor premio
+                    </th>
+                    <th className="w-[18%] border-b border-amber-400/20 px-1 py-3 text-center text-xs font-semibold text-amber-200">
+                      Hoja
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sortedAwards.map((award) => {
+                    const checked = Boolean(award.paperChecked);
+                    return (
+                      <tr
+                        key={award.id}
+                        className={
+                          checked
+                            ? "bg-emerald-950/50 text-emerald-100"
+                            : "bg-black/40 text-amber-50"
+                        }
                       >
-                        {checked ? "Ya está en la hoja" : "Pendiente de pasar"}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      aria-label={`Editar premio de máquina ${award.machine}`}
-                      onClick={() => onEdit(award)}
-                      className="flex h-11 w-11 items-center justify-center rounded-lg border border-amber-400/20 text-amber-200"
-                    >
-                      <Edit2 className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={
-                        checked
-                          ? "Marcar premio como pendiente"
-                          : "Marcar premio pasado a la hoja"
-                      }
-                      aria-pressed={checked}
-                      onClick={() => void onToggle(award.id, !checked)}
-                      className={`flex h-11 w-11 items-center justify-center rounded-lg border ${
-                        checked
-                          ? "border-emerald-400/40 bg-emerald-600/20 text-emerald-300"
-                          : "border-amber-400/30 bg-amber-600/10 text-amber-200"
-                      }`}
-                    >
-                      {checked ? (
-                        <CheckCircle className="h-5 w-5" />
-                      ) : (
-                        <ClipboardCheck className="h-5 w-5" />
-                      )}
-                    </button>
-                  </li>
-                );
-              })}
-            </ol>
+                        <td className="border-b border-r border-amber-400/10 px-1.5 py-3 font-mono text-xs sm:px-3 sm:text-sm">
+                          {award.time}
+                        </td>
+                        <td className="border-b border-r border-amber-400/10 px-1.5 py-3 font-mono text-xs sm:px-3 sm:text-sm">
+                          #{award.machine}
+                        </td>
+                        <td className="border-b border-r border-amber-400/10 px-1.5 py-3 text-right font-mono text-xs font-semibold sm:px-3 sm:text-sm">
+                          {formatCOP(award.amount)}
+                        </td>
+                        <td className="border-b border-amber-400/10 px-1 py-1 text-center">
+                          <button
+                            type="button"
+                            aria-label={
+                              checked
+                                ? `Premio de máquina ${award.machine} ya pasado a la hoja; desmarcar`
+                                : `Marcar premio de máquina ${award.machine} como pasado a la hoja`
+                            }
+                            aria-pressed={checked}
+                            onClick={() =>
+                              void onToggle(award.id, !checked)
+                            }
+                            className={`inline-flex h-10 w-10 items-center justify-center rounded-lg border transition-colors ${
+                              checked
+                                ? "border-emerald-400/50 bg-emerald-600/30 text-emerald-200"
+                                : "border-amber-400/30 bg-amber-600/10 text-amber-200"
+                            }`}
+                          >
+                            {checked ? (
+                              <CheckCircle className="h-5 w-5" />
+                            ) : (
+                              <ClipboardCheck className="h-5 w-5" />
+                            )}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
         <footer className="border-t border-amber-400/20 p-3 pb-[calc(.75rem+env(safe-area-inset-bottom))] sm:p-4">
@@ -1574,12 +1618,10 @@ function BasePaperListModal({
   bases,
   onClose,
   onAdd,
-  onEdit,
 }: {
   bases: Base[];
   onClose: () => void;
   onAdd: () => void;
-  onEdit: (base: Base) => void;
 }) {
   const sortedBases = [...bases].sort((a, b) => a.id - b.id);
   const total = bases.reduce((sum, base) => sum + base.amount, 0);
@@ -1598,7 +1640,7 @@ function BasePaperListModal({
               Bases recibidas
             </h2>
             <p className="mt-1 text-sm text-emerald-200/60">
-              En orden de registro · dinero entregado por caja
+              Hora · valor de la base · confirmación de firma
             </p>
             <p className="mt-2 text-sm text-emerald-300">
               {bases.length} {bases.length === 1 ? "base" : "bases"} · Total{" "}
@@ -1620,31 +1662,59 @@ function BasePaperListModal({
               Todavía no hay bases registradas en este turno.
             </p>
           ) : (
-            <ol className="space-y-2">
-              {sortedBases.map((base, index) => (
-                <li
-                  key={base.id}
-                  className="grid grid-cols-[1.75rem_minmax(0,1fr)_auto] items-center gap-3 rounded-xl border border-emerald-400/20 bg-black/50 p-3"
-                >
-                  <span className="text-xs text-white/40">{index + 1}.</span>
-                  <div className="min-w-0">
-                    <p className="text-xs text-white/55">Hora recibida</p>
-                    <p className="font-mono text-sm text-white">{base.time}</p>
-                    <p className="mt-1 truncate font-mono text-lg font-semibold text-emerald-200">
-                      {formatCOP(base.amount)}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    aria-label={`Editar base de ${formatCOP(base.amount)}`}
-                    onClick={() => onEdit(base)}
-                    className="flex h-11 w-11 items-center justify-center rounded-lg border border-emerald-400/30 bg-emerald-600/10 text-emerald-200"
-                  >
-                    <Edit2 className="h-4 w-4" />
-                  </button>
-                </li>
-              ))}
-            </ol>
+            <div className="overflow-hidden rounded-xl border border-emerald-400/20">
+              <table className="w-full table-fixed border-collapse text-left">
+                <thead className="sticky top-0 z-10 bg-emerald-950">
+                  <tr>
+                    <th className="w-[24%] border-b border-r border-emerald-400/20 px-2 py-3 text-xs font-semibold text-emerald-200 sm:px-3">
+                      Hora
+                    </th>
+                    <th className="w-[50%] border-b border-r border-emerald-400/20 px-2 py-3 text-right text-xs font-semibold text-emerald-200 sm:px-3">
+                      Valor base
+                    </th>
+                    <th className="w-[26%] border-b border-emerald-400/20 px-1 py-3 text-center text-xs font-semibold text-emerald-200">
+                      Firmada
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sortedBases.map((base) => {
+                    const isSigned = Boolean(base.accepted);
+                    return (
+                      <tr
+                        key={base.id}
+                        className={
+                          isSigned
+                            ? "bg-emerald-950/40 text-emerald-100"
+                            : "bg-black/40 text-white/70"
+                        }
+                      >
+                        <td className="border-b border-r border-emerald-400/10 px-2 py-3 font-mono text-xs sm:px-3 sm:text-sm">
+                          {base.time}
+                        </td>
+                        <td className="border-b border-r border-emerald-400/10 px-2 py-3 text-right font-mono text-sm font-semibold sm:px-3 sm:text-base">
+                          {formatCOP(base.amount)}
+                        </td>
+                        <td className="border-b border-emerald-400/10 px-1 py-3 text-center">
+                          <span
+                            className={`inline-flex items-center gap-1 text-[10px] font-medium sm:text-xs ${
+                              isSigned ? "text-emerald-300" : "text-amber-200"
+                            }`}
+                          >
+                            {isSigned ? (
+                              <CheckCircle className="h-4 w-4 shrink-0" />
+                            ) : (
+                              <AlertCircle className="h-4 w-4 shrink-0" />
+                            )}
+                            {isSigned ? "Firmada" : "Pendiente"}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
         <footer className="border-t border-emerald-400/20 p-3 pb-[calc(.75rem+env(safe-area-inset-bottom))] sm:p-4">
