@@ -27,7 +27,9 @@ export const router = createBrowserRouter([
     ],
   },
   {
-    element: <ProtectedRoute allowedRoles={["promoter", "jefe-de-sala", "admin"]} />,
+    element: (
+      <ProtectedRoute allowedRoles={["promoter", "jefe-de-sala", "admin"]} />
+    ),
     children: [
       {
         path: "/promoter",
@@ -36,12 +38,17 @@ export const router = createBrowserRouter([
     ],
   },
   {
-    element: <ProtectedRoute allowedRoles={["cashier", "promoter", "admin"]} />,
+    element: <ProtectedRoute allowedRoles={["doorkeeper", "admin"]} />,
     children: [
       {
         path: "/doorkeeper",
         element: <DoorkeeperDashboard />,
       },
+    ],
+  },
+  {
+    element: <ProtectedRoute allowedRoles={["kitchen", "admin"]} />,
+    children: [
       {
         path: "/kitchen",
         element: <KitchenDashboard />,

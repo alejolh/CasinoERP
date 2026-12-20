@@ -31,8 +31,27 @@ import {
   Save,
   UserPlus,
   Package,
+  Calendar,
+  ChevronLeft,
 } from "lucide-react";
+import { apiRequest } from "../services/api";
+import { getStoredSession } from "../services/auth";
+import { ThemeToggle } from "../components/ThemeToggle";
 import { formatCOP } from "../utils/currency";
+import {
+  fetchAdminMonitor,
+  fetchTurnos,
+  fetchMachineReadings,
+  fetchInventory,
+  createUser,
+  setUserStatus,
+} from "../services/operations";
+import type {
+  AdminMonitorState,
+  MachineCounter,
+  InventoryItem,
+  TurnoDetail,
+} from "../services/operations";
 
 type Section =
   | "monitor"
@@ -41,41 +60,17 @@ type Section =
   | "contadores"
   | "usuarios"
   | "inventario"
-  | "reportes";
-
-interface TurnoDetail {
-  user: string;
-  role: string;
-  date: string;
-  start: string;
-  end: string;
-  diff: number;
-  totalBases: number;
-  totalAwards: number;
-  expectedReturn: number;
-  deliveredAmount: number;
-  bases: Array<{ id: number; time: string; amount: number }>;
-  awards: Array<{ id: number; time: string; machine: number; amount: number }>;
-  vale?: {
-    type: "FALTANTE" | "SOBRANTE";
-    value: number;
-    observations: string;
-  };
-}
+  | "reportes"
+  | "solicitudes"
+  | "historial";
 
 interface Usuario {
   id: number;
   name: string;
   email: string;
+  username: string;
   role: string;
   status: "active" | "inactive";
-}
-
-interface RolePermissions {
-  role: string;
-  permissions: {
-    [key: string]: boolean;
-  };
 }
 
 export default function AdminDashboard() {
@@ -84,6 +79,7 @@ export default function AdminDashboard() {
   const [sidebarOpen, setSidebarOpen] = useState(false); // Cerrado por defecto en móvil
   const [currentTime, setCurrentTime] = useState("");
   const [selectedTurno, setSelectedTurno] = useState<TurnoDetail | null>(null);
+  const [pendingRequestsCount, setPendingRequestsCount] = useState<number>(0);
 
   // Update current time
   useEffect(() => {
@@ -102,6 +98,21 @@ export default function AdminDashboard() {
     return () => clearInterval(interval);
   }, []);
 
+  // Fetch pending register requests count
+  useEffect(() => {
+    apiRequest<{ id: number; status: string }[]>(
+      "/api/v1/auth/register-requests",
+    )
+      .then((data) => {
+        setPendingRequestsCount(
+          data.filter((r) => r.status === "pending").length,
+        );
+      })
+      .catch(() => {
+        // Sin permisos o error: ignorar silenciosamente
+      });
+  }, []);
+
   const menuItems = [
     {
       id: "monitor" as Section,
@@ -118,6 +129,12 @@ export default function AdminDashboard() {
     { id: "usuarios" as Section, label: "Usuarios y Roles", icon: Users },
     { id: "inventario" as Section, label: "Inventario Cocina", icon: ChefHat },
     { id: "reportes" as Section, label: "Reportes", icon: BarChart3 },
+    {
+      id: "solicitudes" as Section,
+      label: "Solicitudes de Acceso",
+      icon: UserPlus,
+    },
+    { id: "historial" as Section, label: "Historial de Días", icon: Calendar },
   ];
 
   return (
@@ -201,13 +218,24 @@ export default function AdminDashboard() {
                 >
                   <Icon className="w-5 h-5" />
                   {sidebarOpen && <span className="text-sm">{item.label}</span>}
+                  {item.id === "solicitudes" && pendingRequestsCount > 0 && (
+                    <span className="ml-auto flex h-5 w-5 items-center justify-center rounded-full bg-red-500 text-xs text-white font-bold">
+                      {pendingRequestsCount}
+                    </span>
+                  )}
                 </button>
               );
             })}
           </nav>
 
           {/* Sidebar Footer */}
-          <div className="p-4 border-t border-cyan-500/20">
+          <div className="p-4 border-t border-cyan-500/20 space-y-2">
+            {sidebarOpen && (
+              <ThemeToggle
+                variant="with-label"
+                className="w-full justify-center"
+              />
+            )}
             <button
               onClick={() => {
                 clearStoredSession();
@@ -274,6 +302,22 @@ export default function AdminDashboard() {
           {currentSection === "usuarios" && <UsuariosSection />}
           {currentSection === "inventario" && <InventarioSection />}
           {currentSection === "reportes" && <ReportesSection />}
+          {currentSection === "solicitudes" && (
+            <SolicitudesSection
+              onApproveReject={() => {
+                apiRequest<{ id: number; status: string }[]>(
+                  "/api/v1/auth/register-requests",
+                )
+                  .then((data) =>
+                    setPendingRequestsCount(
+                      data.filter((r) => r.status === "pending").length,
+                    ),
+                  )
+                  .catch(() => {});
+              }}
+            />
+          )}
+          {currentSection === "historial" && <HistorialSection />}
         </div>
       </main>
     </div>
@@ -282,45 +326,111 @@ export default function AdminDashboard() {
 
 // Monitor en Tiempo Real
 function MonitorSection() {
+  const [monitor, setMonitor] = useState<AdminMonitorState | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setLoading(true);
+    fetchAdminMonitor()
+      .then((data) => {
+        setMonitor(data);
+        setError(null);
+      })
+      .catch((err: unknown) => {
+        setError(
+          err instanceof Error ? err.message : "Error al cargar el monitor",
+        );
+      })
+      .finally(() => setLoading(false));
+  }, []);
+
+  if (loading) {
+    return (
+      <div className="space-y-4 lg:space-y-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 lg:gap-4">
+          {[0, 1, 2].map((i) => (
+            <div
+              key={i}
+              className="relative backdrop-blur-xl bg-gradient-to-br from-black/50 via-cyan-950/20 to-black/50 border border-cyan-400/20 rounded-xl p-5 animate-pulse"
+            >
+              <div className="h-4 bg-cyan-400/20 rounded w-3/4 mb-3" />
+              <div className="h-10 bg-cyan-400/20 rounded w-1/2 mb-2" />
+              <div className="h-3 bg-cyan-400/10 rounded w-2/3" />
+            </div>
+          ))}
+        </div>
+        <div className="relative backdrop-blur-xl bg-gradient-to-br from-black/50 via-cyan-950/20 to-black/50 border border-cyan-400/20 rounded-xl p-6 animate-pulse">
+          <div className="h-5 bg-cyan-400/20 rounded w-1/4 mb-4" />
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="h-16 bg-cyan-400/10 rounded-lg mb-3" />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="relative backdrop-blur-xl bg-gradient-to-br from-black/50 via-red-950/20 to-black/50 border border-red-400/30 rounded-xl p-6">
+        <div className="flex items-center gap-3 text-red-300">
+          <AlertTriangle className="w-5 h-5" />
+          <span>Error al cargar el monitor: {error}</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (!monitor || monitor.businessDayId === null) {
+    return (
+      <div className="relative backdrop-blur-xl bg-gradient-to-br from-black/50 via-cyan-950/20 to-black/50 border border-cyan-400/20 rounded-xl p-12 text-center">
+        <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-cyan-400/40 to-transparent" />
+        <LayoutDashboard className="w-12 h-12 text-cyan-400/40 mx-auto mb-4" />
+        <p className="text-cyan-300 text-lg font-medium">No hay día activo</p>
+        <p className="text-cyan-400/50 text-sm mt-2">
+          Abre un día de caja para ver el monitor en tiempo real.
+        </p>
+      </div>
+    );
+  }
+
+  const activePromoters = monitor.promoters.filter((p) => p.status === "open");
+  const openVales = monitor.promoters.filter(
+    (p) => p.closing?.vale !== undefined,
+  ).length;
+
   return (
     <div className="space-y-4 lg:space-y-6">
       {/* Stats Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 lg:gap-4">
-        {/* Cajeras */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 lg:gap-4">
+        {/* Saldo en Caja */}
         <div className="relative backdrop-blur-xl bg-gradient-to-br from-black/50 via-emerald-950/20 to-black/50 border border-emerald-400/20 rounded-xl p-5">
           <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-emerald-400/40 to-transparent" />
           <div className="flex items-center gap-3 mb-3">
             <DollarSign className="w-6 h-6 text-emerald-400" />
-            <p className="text-emerald-200 font-medium">Cajeras en Turno</p>
+            <p className="text-emerald-200 font-medium">Saldo en Caja</p>
           </div>
-          <p className="text-4xl font-bold text-emerald-400 font-mono">2</p>
+          <p className="text-3xl font-bold text-emerald-400 font-mono">
+            {formatCOP(monitor.cashBalance)}
+          </p>
           <p className="text-emerald-400/60 text-sm mt-2">
-            Dinero total: {formatCOP(1500000)}
+            Día: {monitor.date}
           </p>
         </div>
 
-        {/* Promotores */}
+        {/* Promotores Activos */}
         <div className="relative backdrop-blur-xl bg-gradient-to-br from-black/50 via-purple-950/20 to-black/50 border border-purple-400/20 rounded-xl p-5">
           <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-purple-400/40 to-transparent" />
           <div className="flex items-center gap-3 mb-3">
             <Award className="w-6 h-6 text-purple-400" />
-            <p className="text-purple-200 font-medium">Promotores en Turno</p>
+            <p className="text-purple-200 font-medium">Promotores Activos</p>
           </div>
-          <p className="text-4xl font-bold text-purple-400 font-mono">3</p>
-          <p className="text-purple-400/60 text-sm mt-2">
-            Dinero total: {formatCOP(850000)}
+          <p className="text-4xl font-bold text-purple-400 font-mono">
+            {monitor.promoters.length}
           </p>
-        </div>
-
-        {/* Alertas */}
-        <div className="relative backdrop-blur-xl bg-gradient-to-br from-black/50 via-yellow-950/20 to-black/50 border border-yellow-400/20 rounded-xl p-5">
-          <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-yellow-400/40 to-transparent" />
-          <div className="flex items-center gap-3 mb-3">
-            <AlertTriangle className="w-6 h-6 text-yellow-400" />
-            <p className="text-yellow-200 font-medium">Alertas de Descuadre</p>
-          </div>
-          <p className="text-4xl font-bold text-yellow-400 font-mono">1</p>
-          <p className="text-yellow-400/60 text-sm mt-2">Requieren atención</p>
+          <p className="text-purple-400/60 text-sm mt-2">
+            {activePromoters.length} con turno abierto
+          </p>
         </div>
 
         {/* Vales */}
@@ -328,64 +438,60 @@ function MonitorSection() {
           <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-red-400/40 to-transparent" />
           <div className="flex items-center gap-3 mb-3">
             <FileText className="w-6 h-6 text-red-400" />
-            <p className="text-red-200 font-medium">Vales Pendientes</p>
+            <p className="text-red-200 font-medium">Vales Emitidos</p>
           </div>
-          <p className="text-4xl font-bold text-red-400 font-mono">2</p>
-          <p className="text-red-400/60 text-sm mt-2">Por revisar</p>
+          <p className="text-4xl font-bold text-red-400 font-mono">
+            {openVales}
+          </p>
+          <p className="text-red-400/60 text-sm mt-2">En el día actual</p>
         </div>
       </div>
 
-      {/* Active Users */}
+      {/* Lista de promotores activos */}
       <div className="relative backdrop-blur-xl bg-gradient-to-br from-black/50 via-cyan-950/20 to-black/50 border border-cyan-400/20 rounded-xl p-6">
         <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-cyan-400/40 to-transparent" />
-        <h3 className="text-cyan-100 text-lg mb-4">Usuarios Activos</h3>
+        <h3 className="text-cyan-100 text-lg mb-4">Promotores del Día</h3>
 
-        <div className="space-y-3">
-          {[
-            {
-              name: "María González",
-              role: "Cajera",
-              status: "active",
-              money: 500000,
-            },
-            {
-              name: "Carlos Ruiz",
-              role: "Promotor",
-              status: "active",
-              money: 350000,
-            },
-            {
-              name: "Ana Martínez",
-              role: "Promotor",
-              status: "active",
-              money: 280000,
-            },
-          ].map((user, i) => (
-            <div
-              key={i}
-              className="flex items-center justify-between p-4 bg-black/40 rounded-lg border border-cyan-400/10"
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 bg-cyan-600/20 rounded-full flex items-center justify-center border border-cyan-400/30">
-                  <Users className="w-5 h-5 text-cyan-400" />
+        {activePromoters.length === 0 ? (
+          <p className="text-cyan-400/50 text-sm text-center py-6">
+            No hay promotores con turno abierto actualmente.
+          </p>
+        ) : (
+          <div className="space-y-3">
+            {activePromoters.map((promoter) => {
+              const expectedMoney =
+                promoter.bases.reduce((sum, b) => sum + b.amount, 0) -
+                promoter.awards.reduce((sum, a) => sum + a.amount, 0);
+              return (
+                <div
+                  key={promoter.id}
+                  className="flex items-center justify-between p-4 bg-black/40 rounded-lg border border-cyan-400/10"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 bg-cyan-600/20 rounded-full flex items-center justify-center border border-cyan-400/30">
+                      <Users className="w-5 h-5 text-cyan-400" />
+                    </div>
+                    <div>
+                      <p className="text-cyan-100">{promoter.name}</p>
+                      <p className="text-cyan-400/60 text-sm">Promotor</p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-4">
+                    <div className="text-right">
+                      <p className="text-cyan-400 font-mono">
+                        {formatCOP(expectedMoney)}
+                      </p>
+                      <p className="text-cyan-400/60 text-xs">
+                        Dinero esperado
+                      </p>
+                    </div>
+                    <div className="w-3 h-3 bg-emerald-400 rounded-full animate-pulse" />
+                  </div>
                 </div>
-                <div>
-                  <p className="text-cyan-100">{user.name}</p>
-                  <p className="text-cyan-400/60 text-sm">{user.role}</p>
-                </div>
-              </div>
-              <div className="flex items-center gap-4">
-                <div className="text-right">
-                  <p className="text-cyan-400 font-mono">
-                    {formatCOP(user.money)}
-                  </p>
-                  <p className="text-cyan-400/60 text-xs">En turno</p>
-                </div>
-                <div className="w-3 h-3 bg-emerald-400 rounded-full animate-pulse" />
-              </div>
-            </div>
-          ))}
-        </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -407,6 +513,7 @@ function TurnosSection({
         const rows = await fetchTurnos();
         setTurnos(
           rows.map((t) => ({
+            id: t.id,
             user: t.user,
             role: t.role,
             date: t.date,
@@ -423,13 +530,7 @@ function TurnosSection({
               amount: b.amount,
             })),
             awards: t.awards,
-            vale: t.vale
-              ? {
-                  type: t.vale.type,
-                  value: t.vale.value,
-                  observations: t.vale.observations,
-                }
-              : undefined,
+            vale: t.vale,
           })),
         );
       } catch (err) {
@@ -946,72 +1047,59 @@ function TurnoDetailModal({
 function ValesSection() {
   const [filterType, setFilterType] = useState("all");
   const [searchTerm, setSearchTerm] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [registros, setRegistros] = useState<
+    {
+      id: number;
+      type: string;
+      subtype: string | null;
+      user: string;
+      amount: number;
+      date: string;
+      time: string;
+    }[]
+  >([]);
 
-  const registros = [
-    {
-      id: 1,
-      type: "Vale",
-      subtype: "FALTANTE",
-      user: "Luis Pérez",
-      amount: 2000,
-      date: "2026-05-16",
-      time: "14:15",
-    },
-    {
-      id: 2,
-      type: "Vale",
-      subtype: "SOBRANTE",
-      user: "Ana Martínez",
-      amount: 5000,
-      date: "2026-05-16",
-      time: "13:45",
-    },
-    {
-      id: 3,
-      type: "Base",
-      subtype: null,
-      user: "Carlos Ruiz",
-      amount: 200000,
-      date: "2026-05-16",
-      time: "08:30",
-    },
-    {
-      id: 4,
-      type: "Base",
-      subtype: null,
-      user: "Carlos Ruiz",
-      amount: 150000,
-      date: "2026-05-16",
-      time: "11:00",
-    },
-    {
-      id: 5,
-      type: "Base",
-      subtype: null,
-      user: "Ana Martínez",
-      amount: 300000,
-      date: "2026-05-16",
-      time: "08:45",
-    },
-    {
-      id: 6,
-      type: "Bono",
-      subtype: null,
-      user: "VIP-0123",
-      amount: 50000,
-      date: "2026-05-16",
-      time: "10:30",
-    },
-    {
-      id: 7,
-      type: "Bono",
-      subtype: null,
-      user: "VIP-0456",
-      amount: 100000,
-      date: "2026-05-16",
-      time: "12:15",
-    },
-  ];
+  useEffect(() => {
+    setLoading(true);
+    fetchTurnos()
+      .then((turnos: TurnoDetail[]) => {
+        const flat: typeof registros = [];
+        for (const turno of turnos) {
+          for (const base of turno.bases) {
+            flat.push({
+              id: base.id,
+              type: "Base",
+              subtype: null,
+              user: turno.user,
+              amount: base.amount,
+              date: turno.date,
+              time: base.time,
+            });
+          }
+          if (turno.vale) {
+            flat.push({
+              id: turno.id * 1000,
+              type: "Vale",
+              subtype: turno.vale.type,
+              user: turno.user,
+              amount: turno.vale.value,
+              date: turno.date,
+              time: turno.vale.time || turno.end,
+            });
+          }
+        }
+        setRegistros(flat);
+        setError(null);
+      })
+      .catch((err: unknown) => {
+        setError(
+          err instanceof Error ? err.message : "Error al cargar registros",
+        );
+      })
+      .finally(() => setLoading(false));
+  }, []);
 
   const filteredRegistros = registros.filter((r) => {
     if (filterType !== "all" && r.type !== filterType) return false;
@@ -1076,93 +1164,171 @@ function ValesSection() {
         </div>
       </div>
 
+      {loading && (
+        <div className="relative backdrop-blur-xl bg-gradient-to-br from-black/50 via-cyan-950/20 to-black/50 border border-cyan-400/20 rounded-xl p-8 text-center">
+          <p className="text-cyan-400/70 animate-pulse">
+            Cargando registros...
+          </p>
+        </div>
+      )}
+
+      {error && (
+        <div className="relative backdrop-blur-xl bg-gradient-to-br from-black/50 via-red-950/20 to-black/50 border border-red-400/30 rounded-xl p-6">
+          <div className="flex items-center gap-3 text-red-300">
+            <AlertTriangle className="w-5 h-5" />
+            <span>Error al cargar registros: {error}</span>
+          </div>
+        </div>
+      )}
+
       {/* Table */}
-      <div className="relative backdrop-blur-xl bg-gradient-to-br from-black/50 via-cyan-950/20 to-black/50 border border-cyan-400/20 rounded-xl overflow-hidden">
-        <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-cyan-400/40 to-transparent" />
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead className="bg-cyan-600/10">
-              <tr className="border-b border-cyan-400/20">
-                <th className="px-4 py-3 text-left text-cyan-300/60 text-xs uppercase">
-                  Tipo
-                </th>
-                <th className="px-4 py-3 text-left text-cyan-300/60 text-xs uppercase">
-                  Subtipo
-                </th>
-                <th className="px-4 py-3 text-left text-cyan-300/60 text-xs uppercase">
-                  Usuario
-                </th>
-                <th className="px-4 py-3 text-right text-cyan-300/60 text-xs uppercase">
-                  Monto
-                </th>
-                <th className="px-4 py-3 text-left text-cyan-300/60 text-xs uppercase">
-                  Fecha
-                </th>
-                <th className="px-4 py-3 text-left text-cyan-300/60 text-xs uppercase">
-                  Hora
-                </th>
-                <th className="px-4 py-3 text-center text-cyan-300/60 text-xs uppercase">
-                  Acciones
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredRegistros.map((reg) => (
-                <tr
-                  key={reg.id}
-                  className="border-b border-cyan-400/10 hover:bg-cyan-400/5"
-                >
-                  <td className="px-4 py-3">
-                    <span
-                      className={`inline-flex px-2 py-1 rounded-full text-xs ${
-                        reg.type === "Vale"
-                          ? "bg-red-600/20 border border-red-400/30 text-red-300"
-                          : reg.type === "Base"
-                            ? "bg-emerald-600/20 border border-emerald-400/30 text-emerald-300"
-                            : "bg-purple-600/20 border border-purple-400/30 text-purple-300"
-                      }`}
-                    >
-                      {reg.type}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3">
-                    {reg.subtype ? (
+      {!loading && !error && (
+        <div className="relative backdrop-blur-xl bg-gradient-to-br from-black/50 via-cyan-950/20 to-black/50 border border-cyan-400/20 rounded-xl overflow-hidden">
+          <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-cyan-400/40 to-transparent" />
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead className="bg-cyan-600/10">
+                <tr className="border-b border-cyan-400/20">
+                  <th className="px-4 py-3 text-left text-cyan-300/60 text-xs uppercase">
+                    Tipo
+                  </th>
+                  <th className="px-4 py-3 text-left text-cyan-300/60 text-xs uppercase">
+                    Subtipo
+                  </th>
+                  <th className="px-4 py-3 text-left text-cyan-300/60 text-xs uppercase">
+                    Usuario
+                  </th>
+                  <th className="px-4 py-3 text-right text-cyan-300/60 text-xs uppercase">
+                    Monto
+                  </th>
+                  <th className="px-4 py-3 text-left text-cyan-300/60 text-xs uppercase">
+                    Fecha
+                  </th>
+                  <th className="px-4 py-3 text-left text-cyan-300/60 text-xs uppercase">
+                    Hora
+                  </th>
+                  <th className="px-4 py-3 text-center text-cyan-300/60 text-xs uppercase">
+                    Acciones
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredRegistros.map((reg) => (
+                  <tr
+                    key={reg.id}
+                    className="border-b border-cyan-400/10 hover:bg-cyan-400/5"
+                  >
+                    <td className="px-4 py-3">
                       <span
-                        className={`text-xs ${
-                          reg.subtype === "FALTANTE"
-                            ? "text-red-400"
-                            : "text-yellow-400"
+                        className={`inline-flex px-2 py-1 rounded-full text-xs ${
+                          reg.type === "Vale"
+                            ? "bg-red-600/20 border border-red-400/30 text-red-300"
+                            : reg.type === "Base"
+                              ? "bg-emerald-600/20 border border-emerald-400/30 text-emerald-300"
+                              : "bg-purple-600/20 border border-purple-400/30 text-purple-300"
                         }`}
                       >
-                        {reg.subtype}
+                        {reg.type}
                       </span>
-                    ) : (
-                      <span className="text-cyan-400/40 text-xs">-</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 text-cyan-100">{reg.user}</td>
-                  <td className="px-4 py-3 text-right text-cyan-400 font-mono">
-                    {formatCOP(reg.amount)}
-                  </td>
-                  <td className="px-4 py-3 text-cyan-200">{reg.date}</td>
-                  <td className="px-4 py-3 text-cyan-200">{reg.time}</td>
-                  <td className="px-4 py-3 text-center">
-                    <button className="p-2 bg-cyan-600/20 hover:bg-cyan-600/40 border border-cyan-400/30 rounded-lg transition-all">
-                      <Eye className="w-4 h-4 text-cyan-400" />
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                    </td>
+                    <td className="px-4 py-3">
+                      {reg.subtype ? (
+                        <span
+                          className={`text-xs ${
+                            reg.subtype === "FALTANTE"
+                              ? "text-red-400"
+                              : "text-yellow-400"
+                          }`}
+                        >
+                          {reg.subtype}
+                        </span>
+                      ) : (
+                        <span className="text-cyan-400/40 text-xs">-</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-cyan-100">{reg.user}</td>
+                    <td className="px-4 py-3 text-right text-cyan-400 font-mono">
+                      {formatCOP(reg.amount)}
+                    </td>
+                    <td className="px-4 py-3 text-cyan-200">{reg.date}</td>
+                    <td className="px-4 py-3 text-cyan-200">{reg.time}</td>
+                    <td className="px-4 py-3 text-center">
+                      <button className="p-2 bg-cyan-600/20 hover:bg-cyan-600/40 border border-cyan-400/30 rounded-lg transition-all">
+                        <Eye className="w-4 h-4 text-cyan-400" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }
 
 // Contadores de Máquinas
 function ContadoresSection() {
+  const [counters, setCounters] = useState<MachineCounter[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const todayStr = new Date().toLocaleDateString("es-CO", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+
+  useEffect(() => {
+    setLoading(true);
+    fetchMachineReadings()
+      .then((data) => {
+        setCounters(data);
+        setError(null);
+      })
+      .catch((err: unknown) => {
+        setError(
+          err instanceof Error ? err.message : "Error al cargar contadores",
+        );
+      })
+      .finally(() => setLoading(false));
+  }, []);
+
+  if (loading) {
+    return (
+      <div className="relative backdrop-blur-xl bg-gradient-to-br from-black/50 via-cyan-950/20 to-black/50 border border-cyan-400/20 rounded-xl p-8 text-center animate-pulse">
+        <p className="text-cyan-400/70">Cargando contadores...</p>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="relative backdrop-blur-xl bg-gradient-to-br from-black/50 via-red-950/20 to-black/50 border border-red-400/30 rounded-xl p-6">
+        <div className="flex items-center gap-3 text-red-300">
+          <AlertTriangle className="w-5 h-5" />
+          <span>Error al cargar contadores: {error}</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (counters.length === 0) {
+    return (
+      <div className="relative backdrop-blur-xl bg-gradient-to-br from-black/50 via-cyan-950/20 to-black/50 border border-cyan-400/20 rounded-xl p-12 text-center">
+        <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-cyan-400/40 to-transparent" />
+        <Activity className="w-12 h-12 text-cyan-400/40 mx-auto mb-4" />
+        <p className="text-cyan-300 text-lg font-medium">
+          No hay contadores registrados para hoy.
+        </p>
+        <p className="text-cyan-400/50 text-sm mt-2">
+          El Jefe de Sala debe registrarlos desde su dashboard.
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div className="relative backdrop-blur-xl bg-gradient-to-br from-black/50 via-cyan-950/20 to-black/50 border border-cyan-400/20 rounded-xl overflow-hidden">
       <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-cyan-400/40 to-transparent" />
@@ -1191,45 +1357,25 @@ function ContadoresSection() {
             </tr>
           </thead>
           <tbody>
-            {[
-              {
-                machine: 5,
-                in: 850000,
-                out: 620000,
-                user: "Jefe Sala",
-                date: "2026-05-16",
-              },
-              {
-                machine: 12,
-                in: 1200000,
-                out: 950000,
-                user: "Jefe Sala",
-                date: "2026-05-16",
-              },
-              {
-                machine: 3,
-                in: 450000,
-                out: 380000,
-                user: "Jefe Sala",
-                date: "2026-05-16",
-              },
-            ].map((counter, i) => {
-              const profit = counter.in - counter.out;
+            {counters.map((counter) => {
+              const inVal = counter.totalIn ?? 0;
+              const outVal = counter.totalOut ?? 0;
+              const profit = inVal - outVal;
               return (
                 <tr
-                  key={i}
+                  key={counter.id}
                   className="border-b border-cyan-400/10 hover:bg-cyan-400/5"
                 >
                   <td className="px-4 py-3">
                     <span className="inline-flex items-center justify-center w-10 h-10 bg-cyan-600/20 rounded-lg border border-cyan-400/30 text-cyan-300 font-bold">
-                      #{counter.machine}
+                      #{counter.machineNumber}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-right text-emerald-400 font-mono">
-                    {formatCOP(counter.in)}
+                    {formatCOP(inVal)}
                   </td>
                   <td className="px-4 py-3 text-right text-purple-400 font-mono">
-                    {formatCOP(counter.out)}
+                    {formatCOP(outVal)}
                   </td>
                   <td className="px-4 py-3 text-right">
                     <div className="flex items-center justify-end gap-2">
@@ -1245,8 +1391,8 @@ function ContadoresSection() {
                       </span>
                     </div>
                   </td>
-                  <td className="px-4 py-3 text-cyan-200">{counter.user}</td>
-                  <td className="px-4 py-3 text-cyan-200">{counter.date}</td>
+                  <td className="px-4 py-3 text-cyan-200">Jefe de Sala</td>
+                  <td className="px-4 py-3 text-cyan-200">{todayStr}</td>
                 </tr>
               );
             })}
@@ -1260,9 +1406,9 @@ function ContadoresSection() {
 // Usuarios y Roles - CON GESTIÓN COMPLETA
 function UsuariosSection() {
   const [showAddUser, setShowAddUser] = useState(false);
-  const [showConfigRole, setShowConfigRole] = useState<string | null>(null);
   const [usuarios, setUsuarios] = useState<Usuario[]>([]);
   const [usersError, setUsersError] = useState<string | null>(null);
+  const currentUsername = getStoredSession()?.username;
 
   useEffect(() => {
     (async () => {
@@ -1274,6 +1420,7 @@ function UsuariosSection() {
             id: u.id,
             name: u.name || u.username,
             email: u.email,
+            username: u.username,
             role: u.role,
             status: u.status === "inactive" ? "inactive" : "active",
           })),
@@ -1288,14 +1435,39 @@ function UsuariosSection() {
 
   const [searchUser, setSearchUser] = useState("");
 
-  const handleDeleteUser = (id: number) => {
-    if (
-      confirm(
-        "Los usuarios no se eliminan para preservar la auditoría. Puedes desactivarlos desde el API en una versión futura.",
-      )
-    ) {
-      void id;
+  const handleSetUserStatus = async (user: Usuario) => {
+    if (user.username === currentUsername && user.status === "active") return;
+    const status = user.status === "active" ? "inactive" : "active";
+    const action = status === "active" ? "activar" : "desactivar";
+    if (!confirm(`¿Quieres ${action} la cuenta de ${user.name}?`)) return;
+    try {
+      const result = await setUserStatus(user.id, status);
+      setUsuarios((current) =>
+        current.map((item) =>
+          item.id === result.id ? { ...item, status: result.status } : item,
+        ),
+      );
+      setUsersError(null);
+    } catch (err) {
+      setUsersError(
+        err instanceof Error ? err.message : "No se pudo actualizar el usuario",
+      );
     }
+  };
+
+  const handleAddUser = async (user: NewUserForm) => {
+    const created = await createUser(user);
+    setUsuarios((current) => [
+      ...current,
+      {
+        id: created.id,
+        name: created.name || created.username,
+        email: created.email,
+        username: created.username,
+        role: created.role,
+        status: created.status,
+      },
+    ]);
   };
 
   const filteredUsers = usuarios.filter(
@@ -1315,7 +1487,7 @@ function UsuariosSection() {
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
         {/* Roles */}
         <div className="relative backdrop-blur-xl bg-gradient-to-br from-black/50 via-cyan-950/20 to-black/50 border border-cyan-400/20 rounded-xl p-6">
           <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-cyan-400/40 to-transparent" />
@@ -1334,15 +1506,10 @@ function UsuariosSection() {
             ].map((role, i) => (
               <div
                 key={i}
-                className="p-3 bg-black/40 rounded-lg border border-cyan-400/10 flex items-center justify-between"
+                className="p-3 bg-black/40 rounded-lg border border-cyan-400/10 flex items-center justify-between gap-3"
               >
                 <span className="text-cyan-200">{role}</span>
-                <button
-                  onClick={() => setShowConfigRole(role)}
-                  className="px-3 py-1 bg-cyan-600/20 hover:bg-cyan-600/40 border border-cyan-400/30 rounded text-cyan-300 text-xs transition-all"
-                >
-                  Configurar
-                </button>
+                <span className="text-cyan-400/60 text-xs">Permisos por rol</span>
               </div>
             ))}
           </div>
@@ -1379,23 +1546,22 @@ function UsuariosSection() {
             {filteredUsers.map((user) => (
               <div
                 key={user.id}
-                className="p-3 bg-black/40 rounded-lg border border-cyan-400/10 flex items-center justify-between group"
+                className="p-3 bg-black/40 rounded-lg border border-cyan-400/10 flex items-center justify-between gap-3"
               >
-                <div>
+                <div className="min-w-0">
                   <p className="text-cyan-200 text-sm">{user.name}</p>
-                  <p className="text-cyan-400/60 text-xs">
-                    {user.email} • {user.role}
+                  <p className="text-cyan-400/60 text-xs break-all">
+                    @{user.username} • {user.email} • {user.role} •{" "}
+                    {user.status === "active" ? "Activo" : "Inactivo"}
                   </p>
                 </div>
-                <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                  <button className="p-1 bg-cyan-600/20 hover:bg-cyan-600/40 border border-cyan-400/30 rounded transition-all">
-                    <Edit2 className="w-3 h-3 text-cyan-400" />
-                  </button>
+                <div className="flex shrink-0 items-center gap-2">
                   <button
-                    onClick={() => handleDeleteUser(user.id)}
-                    className="p-1 bg-red-600/20 hover:bg-red-600/40 border border-red-400/30 rounded transition-all"
+                    onClick={() => void handleSetUserStatus(user)}
+                    disabled={user.username === currentUsername && user.status === "active"}
+                    className="min-h-10 rounded-lg border border-cyan-400/30 px-3 text-xs text-cyan-200 hover:bg-cyan-600/30 disabled:cursor-not-allowed disabled:opacity-40"
                   >
-                    <Trash2 className="w-3 h-3 text-red-400" />
+                    {user.status === "active" ? "Desactivar" : "Activar"}
                   </button>
                 </div>
               </div>
@@ -1404,23 +1570,12 @@ function UsuariosSection() {
         </div>
       </div>
 
-      {/* Modal Configurar Rol */}
-      {showConfigRole && (
-        <RoleConfigModal
-          role={showConfigRole}
-          onClose={() => setShowConfigRole(null)}
-        />
-      )}
-
       {/* Modal Agregar Usuario */}
       {showAddUser && (
         <AddUserModal
           onClose={() => setShowAddUser(false)}
-          onAdd={(user) => {
-            setUsuarios([
-              ...usuarios,
-              { ...user, id: Math.max(...usuarios.map((u) => u.id)) + 1 },
-            ]);
+          onAdd={async (user) => {
+            await handleAddUser(user);
             setShowAddUser(false);
           }}
         />
@@ -1514,26 +1669,51 @@ function RoleConfigModal({
 }
 
 // Modal Agregar Usuario
+type NewUserForm = {
+  username: string;
+  name: string;
+  email: string;
+  password: string;
+  role: string;
+};
+
 function AddUserModal({
   onClose,
   onAdd,
 }: {
   onClose: () => void;
-  onAdd: (user: Omit<Usuario, "id">) => void;
+  onAdd: (user: NewUserForm) => Promise<void>;
 }) {
   const [formData, setFormData] = useState({
+    username: "",
     name: "",
     email: "",
-    role: "Cajera",
-    status: "active" as "active" | "inactive",
+    password: "",
+    role: "cashier",
   });
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async () => {
+    setIsSubmitting(true);
+    setError(null);
+    try {
+      await onAdd(formData);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "No se pudo crear el usuario",
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
   return (
-    <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-6">
-      <div className="relative w-full max-w-md bg-gradient-to-br from-black/90 via-cyan-950/40 to-black/90 border border-cyan-400/30 rounded-2xl shadow-2xl">
+    <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-6">
+      <div className="relative w-full max-w-md max-h-[calc(100dvh-24px)] overflow-y-auto bg-gradient-to-br from-black/90 via-cyan-950/40 to-black/90 border border-cyan-400/30 rounded-2xl shadow-2xl">
         <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-cyan-400/40 to-transparent" />
 
-        <div className="p-6 border-b border-cyan-400/20">
+        <div className="p-4 sm:p-6 border-b border-cyan-400/20">
           <div className="flex items-center justify-between">
             <h2 className="text-xl text-cyan-100">Agregar Usuario</h2>
             <button
@@ -1545,29 +1725,65 @@ function AddUserModal({
           </div>
         </div>
 
-        <div className="p-6 space-y-4">
+        <div className="p-4 sm:p-6 space-y-4">
+          <div>
+            <label className="block text-cyan-300/60 text-sm mb-2">
+              Username
+            </label>
+            <input
+              type="text"
+              autoComplete="username"
+              value={formData.username}
+              onChange={(e) =>
+                setFormData({ ...formData, username: e.target.value })
+              }
+              className="w-full px-4 py-3 bg-black/60 border border-cyan-400/30 rounded-lg text-white focus:outline-none focus:border-cyan-400/60"
+              required
+              minLength={3}
+            />
+          </div>
           <div>
             <label className="block text-cyan-300/60 text-sm mb-2">
               Nombre completo
             </label>
             <input
               type="text"
+              autoComplete="name"
               value={formData.name}
               onChange={(e) =>
                 setFormData({ ...formData, name: e.target.value })
               }
               className="w-full px-4 py-2 bg-black/60 border border-cyan-400/30 rounded-lg text-white focus:outline-none focus:border-cyan-400/60"
+              required
             />
           </div>
           <div>
             <label className="block text-cyan-300/60 text-sm mb-2">Email</label>
             <input
               type="email"
+              autoComplete="email"
               value={formData.email}
               onChange={(e) =>
                 setFormData({ ...formData, email: e.target.value })
               }
               className="w-full px-4 py-2 bg-black/60 border border-cyan-400/30 rounded-lg text-white focus:outline-none focus:border-cyan-400/60"
+              required
+            />
+          </div>
+          <div>
+            <label className="block text-cyan-300/60 text-sm mb-2">
+              Contraseña inicial (mínimo 8 caracteres)
+            </label>
+            <input
+              type="password"
+              autoComplete="new-password"
+              minLength={8}
+              value={formData.password}
+              onChange={(e) =>
+                setFormData({ ...formData, password: e.target.value })
+              }
+              className="w-full px-4 py-3 bg-black/60 border border-cyan-400/30 rounded-lg text-white focus:outline-none focus:border-cyan-400/60"
+              required
             />
           </div>
           <div>
@@ -1579,17 +1795,22 @@ function AddUserModal({
               }
               className="w-full px-4 py-2 bg-black/60 border border-cyan-400/30 rounded-lg text-white focus:outline-none focus:border-cyan-400/60"
             >
-              <option>Cajera</option>
-              <option>Promotor</option>
-              <option>Jefe de Sala</option>
-              <option>Portero</option>
-              <option>Cocina</option>
-              <option>Administrador</option>
+              <option value="cashier">Cajera</option>
+              <option value="promoter">Promotor</option>
+              <option value="jefe-de-sala">Jefe de Sala</option>
+              <option value="doorkeeper">Portero</option>
+              <option value="kitchen">Cocina</option>
+              <option value="admin">Administrador</option>
             </select>
           </div>
+          {error && (
+            <p role="alert" className="rounded-lg bg-red-900/40 p-3 text-sm text-red-200">
+              {error}
+            </p>
+          )}
         </div>
 
-        <div className="p-6 border-t border-cyan-400/20 flex gap-3">
+        <div className="p-4 sm:p-6 border-t border-cyan-400/20 flex gap-3">
           <button
             onClick={onClose}
             className="flex-1 px-4 py-3 bg-black/60 hover:bg-black/80 border border-cyan-400/20 text-cyan-200 rounded-lg transition-all"
@@ -1597,12 +1818,18 @@ function AddUserModal({
             Cancelar
           </button>
           <button
-            onClick={() => onAdd(formData)}
-            disabled={!formData.name || !formData.email}
+            onClick={() => void submit()}
+            disabled={
+              isSubmitting ||
+              !formData.username.trim() ||
+              !formData.name.trim() ||
+              !formData.email.trim() ||
+              formData.password.length < 8
+            }
             className="flex-1 px-4 py-3 bg-emerald-600/80 hover:bg-emerald-600 disabled:bg-gray-600/40 text-white rounded-lg transition-all flex items-center justify-center gap-2"
           >
             <UserPlus className="w-5 h-5" />
-            Agregar
+            {isSubmitting ? "Creando..." : "Crear Usuario"}
           </button>
         </div>
       </div>
@@ -1612,126 +1839,144 @@ function AddUserModal({
 
 // Inventario Cocina - CON HISTORIAL COMPLETO
 function InventarioSection() {
-  const conteos = [
-    {
-      id: 1,
-      fecha: "2026-05-16",
-      hora: "14:30",
-      usuario: "María López",
-      productos: [
-        { nombre: "Gaseosa Coca-Cola", cantidad: 45 },
-        { nombre: "Agua Embotellada", cantidad: 60 },
-        { nombre: "Cerveza", cantidad: 30 },
-        { nombre: "Empanadas", cantidad: 20 },
-      ],
-    },
-    {
-      id: 2,
-      fecha: "2026-05-15",
-      hora: "18:00",
-      usuario: "María López",
-      productos: [
-        { nombre: "Gaseosa Coca-Cola", cantidad: 50 },
-        { nombre: "Agua Embotellada", cantidad: 70 },
-        { nombre: "Cerveza", cantidad: 35 },
-        { nombre: "Empanadas", cantidad: 25 },
-      ],
-    },
-  ];
+  const [items, setItems] = useState<InventoryItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  const [selectedConteo, setSelectedConteo] = useState<
-    (typeof conteos)[0] | null
-  >(null);
+  useEffect(() => {
+    setLoading(true);
+    fetchInventory()
+      .then((data) => {
+        setItems(data);
+        setError(null);
+      })
+      .catch((err: unknown) => {
+        setError(
+          err instanceof Error ? err.message : "Error al cargar inventario",
+        );
+      })
+      .finally(() => setLoading(false));
+  }, []);
+
+  if (loading) {
+    return (
+      <div className="relative backdrop-blur-xl bg-gradient-to-br from-black/50 via-cyan-950/20 to-black/50 border border-cyan-400/20 rounded-xl p-8 text-center animate-pulse">
+        <p className="text-cyan-400/70">Cargando inventario...</p>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="relative backdrop-blur-xl bg-gradient-to-br from-black/50 via-red-950/20 to-black/50 border border-red-400/30 rounded-xl p-6">
+        <div className="flex items-center gap-3 text-red-300">
+          <AlertTriangle className="w-5 h-5" />
+          <span>Error al cargar inventario: {error}</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (items.length === 0) {
+    return (
+      <div className="relative backdrop-blur-xl bg-gradient-to-br from-black/50 via-cyan-950/20 to-black/50 border border-cyan-400/20 rounded-xl p-12 text-center">
+        <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-cyan-400/40 to-transparent" />
+        <Package className="w-12 h-12 text-cyan-400/40 mx-auto mb-4" />
+        <p className="text-cyan-300 text-lg font-medium">
+          No hay items de inventario registrados.
+        </p>
+        <p className="text-cyan-400/50 text-sm mt-2">
+          Los items se registran desde el módulo de cocina.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
-      <div className="relative backdrop-blur-xl bg-gradient-to-br from-black/50 via-cyan-950/20 to-black/50 border border-cyan-400/20 rounded-xl p-6">
+      <div className="relative backdrop-blur-xl bg-gradient-to-br from-black/50 via-cyan-950/20 to-black/50 border border-cyan-400/20 rounded-xl overflow-hidden">
         <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-cyan-400/40 to-transparent" />
-        <h3 className="text-cyan-100 text-lg mb-4 flex items-center gap-2">
-          <Package className="w-5 h-5 text-cyan-400" />
-          Historial de Conteos de Cocina
-        </h3>
-
-        <div className="space-y-3">
-          {conteos.map((conteo) => (
-            <div
-              key={conteo.id}
-              className="p-4 bg-black/40 rounded-lg border border-cyan-400/10 flex items-center justify-between hover:border-cyan-400/30 transition-all"
-            >
-              <div>
-                <p className="text-cyan-100 font-medium">
-                  {conteo.fecha} - {conteo.hora}
-                </p>
-                <p className="text-cyan-400/60 text-sm">
-                  Usuario: {conteo.usuario}
-                </p>
-                <p className="text-cyan-400/60 text-sm">
-                  {conteo.productos.length} productos contados
-                </p>
-              </div>
-              <button
-                onClick={() => setSelectedConteo(conteo)}
-                className="px-4 py-2 bg-cyan-600/20 hover:bg-cyan-600/40 border border-cyan-400/30 rounded-lg text-cyan-300 text-sm transition-all flex items-center gap-2"
-              >
-                <Eye className="w-4 h-4" />
-                Ver Detalle
-              </button>
-            </div>
-          ))}
+        <div className="px-6 py-4 border-b border-cyan-400/20">
+          <h3 className="text-cyan-100 text-lg flex items-center gap-2">
+            <Package className="w-5 h-5 text-cyan-400" />
+            Inventario del Día
+          </h3>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full">
+            <thead className="bg-cyan-600/10">
+              <tr className="border-b border-cyan-400/20">
+                <th className="px-4 py-3 text-left text-cyan-300/60 text-xs uppercase">
+                  Producto
+                </th>
+                <th className="px-4 py-3 text-left text-cyan-300/60 text-xs uppercase">
+                  Categoría
+                </th>
+                <th className="px-4 py-3 text-right text-cyan-300/60 text-xs uppercase">
+                  Inicial
+                </th>
+                <th className="px-4 py-3 text-right text-cyan-300/60 text-xs uppercase">
+                  Final
+                </th>
+                <th className="px-4 py-3 text-right text-cyan-300/60 text-xs uppercase">
+                  Diferencia
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((item) => {
+                const diff = item.initial - item.final;
+                return (
+                  <tr
+                    key={item.id}
+                    className="border-b border-cyan-400/10 hover:bg-cyan-400/5"
+                  >
+                    <td className="px-4 py-3 text-cyan-100">{item.product}</td>
+                    <td className="px-4 py-3">
+                      <span className="inline-flex px-2 py-1 rounded-full text-xs bg-cyan-600/20 border border-cyan-400/30 text-cyan-300">
+                        {item.category}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-right text-cyan-200 font-mono">
+                      {item.initial}
+                    </td>
+                    <td className="px-4 py-3 text-right text-cyan-200 font-mono">
+                      {item.final}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <div className="flex items-center justify-end gap-2">
+                        {diff > 0 ? (
+                          <TrendingDown className="w-4 h-4 text-emerald-400" />
+                        ) : diff < 0 ? (
+                          <TrendingUp className="w-4 h-4 text-yellow-400" />
+                        ) : null}
+                        <span
+                          className={`font-mono ${
+                            diff > 0
+                              ? "text-emerald-400"
+                              : diff < 0
+                                ? "text-yellow-400"
+                                : "text-cyan-400/60"
+                          }`}
+                        >
+                          {diff > 0
+                            ? `-${diff}`
+                            : diff < 0
+                              ? `+${Math.abs(diff)}`
+                              : "0"}
+                        </span>
+                        <span className="text-cyan-400/40 text-xs">
+                          {diff > 0 ? "consumido" : diff < 0 ? "sobrante" : ""}
+                        </span>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       </div>
-
-      {/* Modal Detalle Conteo */}
-      {selectedConteo && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-6">
-          <div className="relative w-full max-w-2xl bg-gradient-to-br from-black/90 via-cyan-950/40 to-black/90 border border-cyan-400/30 rounded-2xl shadow-2xl">
-            <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-cyan-400/40 to-transparent" />
-
-            <div className="p-6 border-b border-cyan-400/20">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="text-xl text-cyan-100">Detalle del Conteo</h2>
-                  <p className="text-cyan-400/60 text-sm">
-                    {selectedConteo.fecha} - {selectedConteo.hora}
-                  </p>
-                  <p className="text-cyan-400/60 text-sm">
-                    Realizado por: {selectedConteo.usuario}
-                  </p>
-                </div>
-                <button
-                  onClick={() => setSelectedConteo(null)}
-                  className="w-8 h-8 bg-red-600/20 hover:bg-red-600/40 border border-red-400/30 rounded-lg flex items-center justify-center transition-all"
-                >
-                  <X className="w-4 h-4 text-red-400" />
-                </button>
-              </div>
-            </div>
-
-            <div className="p-6 space-y-2 max-h-96 overflow-y-auto">
-              {selectedConteo.productos.map((prod, i) => (
-                <div
-                  key={i}
-                  className="flex items-center justify-between p-3 bg-black/40 rounded-lg border border-cyan-400/10"
-                >
-                  <span className="text-cyan-200">{prod.nombre}</span>
-                  <span className="text-cyan-400 font-mono text-lg">
-                    {prod.cantidad}
-                  </span>
-                </div>
-              ))}
-            </div>
-
-            <div className="p-6 border-t border-cyan-400/20">
-              <button
-                onClick={() => setSelectedConteo(null)}
-                className="w-full px-4 py-3 bg-cyan-600/80 hover:bg-cyan-600 text-white rounded-lg transition-all"
-              >
-                Cerrar
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
@@ -1783,6 +2028,877 @@ function ReportesSection() {
           </button>
         </div>
       ))}
+    </div>
+  );
+}
+
+// =====================================================
+// SOLICITUDES DE ACCESO
+// =====================================================
+
+interface RegisterRequest {
+  id: number;
+  username: string;
+  email: string;
+  role: string;
+  name: string;
+  status: "pending" | "approved" | "rejected";
+  requestedAt: string;
+  reviewedAt: string | null;
+  rejectionReason: string | null;
+}
+
+function SolicitudesSection({
+  onApproveReject,
+}: {
+  onApproveReject: () => void;
+}) {
+  const [requests, setRequests] = useState<RegisterRequest[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<"pending" | "all">("pending");
+  const [rejectingId, setRejectingId] = useState<number | null>(null);
+  const [rejectReason, setRejectReason] = useState("");
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const fetchRequests = async () => {
+    setLoading(true);
+    try {
+      const data = await apiRequest<RegisterRequest[]>(
+        "/api/v1/auth/register-requests",
+      );
+      setRequests(data);
+      setError(null);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Error al cargar solicitudes",
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchRequests();
+  }, []);
+
+  const handleApprove = async (id: number) => {
+    setActionError(null);
+    try {
+      await apiRequest(`/api/v1/auth/register-requests/${id}/approve`, {
+        method: "POST",
+      });
+      await fetchRequests();
+      onApproveReject();
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Error al aprobar solicitud",
+      );
+    }
+  };
+
+  const handleReject = async (id: number) => {
+    if (!rejectReason.trim()) return;
+    setActionError(null);
+    try {
+      await apiRequest(`/api/v1/auth/register-requests/${id}/reject`, {
+        method: "POST",
+        body: JSON.stringify({ reason: rejectReason.trim() }),
+      });
+      setRejectingId(null);
+      setRejectReason("");
+      await fetchRequests();
+      onApproveReject();
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Error al rechazar solicitud",
+      );
+    }
+  };
+
+  const pendingCount = requests.filter((r) => r.status === "pending").length;
+  const displayed =
+    activeTab === "pending"
+      ? requests.filter((r) => r.status === "pending")
+      : requests;
+
+  const roleLabel: Record<string, string> = {
+    cashier: "Cajera",
+    promoter: "Promotor",
+    doorkeeper: "Portero",
+    kitchen: "Cocina",
+    admin: "Administrador",
+  };
+
+  const statusBadge = (status: RegisterRequest["status"]) => {
+    if (status === "pending")
+      return (
+        <span className="px-2 py-0.5 rounded-full text-xs bg-yellow-600/20 border border-yellow-400/30 text-yellow-300">
+          Pendiente
+        </span>
+      );
+    if (status === "approved")
+      return (
+        <span className="px-2 py-0.5 rounded-full text-xs bg-emerald-600/20 border border-emerald-400/30 text-emerald-300">
+          Aprobado
+        </span>
+      );
+    return (
+      <span className="px-2 py-0.5 rounded-full text-xs bg-red-600/20 border border-red-400/30 text-red-300">
+        Rechazado
+      </span>
+    );
+  };
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-20">
+        <div className="text-cyan-400 animate-pulse text-lg">
+          Cargando solicitudes...
+        </div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="p-4 bg-red-900/40 text-red-100 rounded-xl border border-red-500/30">
+        {error}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Header con tabs */}
+      <div className="relative backdrop-blur-xl bg-gradient-to-br from-black/50 via-cyan-950/20 to-black/50 border border-cyan-400/20 rounded-xl p-5">
+        <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-cyan-400/40 to-transparent" />
+        <div className="flex items-center gap-4">
+          <div className="flex gap-2">
+            <button
+              onClick={() => setActiveTab("pending")}
+              className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${
+                activeTab === "pending"
+                  ? "bg-gradient-to-r from-cyan-600/40 to-blue-600/40 border border-cyan-400/50 text-cyan-100"
+                  : "bg-black/20 border border-cyan-400/10 text-cyan-300/60 hover:bg-cyan-600/20 hover:text-cyan-200"
+              }`}
+            >
+              Pendientes
+              {pendingCount > 0 && (
+                <span className="ml-2 px-1.5 py-0.5 bg-red-500 text-white text-xs rounded-full">
+                  {pendingCount}
+                </span>
+              )}
+            </button>
+            <button
+              onClick={() => setActiveTab("all")}
+              className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${
+                activeTab === "all"
+                  ? "bg-gradient-to-r from-cyan-600/40 to-blue-600/40 border border-cyan-400/50 text-cyan-100"
+                  : "bg-black/20 border border-cyan-400/10 text-cyan-300/60 hover:bg-cyan-600/20 hover:text-cyan-200"
+              }`}
+            >
+              Todas ({requests.length})
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Error de acción */}
+      {actionError && (
+        <div className="p-3 bg-red-900/40 text-red-200 rounded-xl border border-red-500/30 text-sm">
+          {actionError}
+        </div>
+      )}
+
+      {/* Lista de solicitudes */}
+      {displayed.length === 0 ? (
+        <div className="relative backdrop-blur-xl bg-gradient-to-br from-black/50 via-cyan-950/20 to-black/50 border border-cyan-400/20 rounded-xl p-12 text-center">
+          <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-cyan-400/40 to-transparent" />
+          <UserPlus className="w-12 h-12 text-cyan-400/30 mx-auto mb-4" />
+          <p className="text-cyan-300/50 text-lg">
+            {activeTab === "pending"
+              ? "No hay solicitudes pendientes"
+              : "No hay solicitudes registradas"}
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {displayed.map((req) => (
+            <div
+              key={req.id}
+              className="relative backdrop-blur-xl bg-gradient-to-br from-black/50 via-cyan-950/20 to-black/50 border border-cyan-400/20 rounded-xl p-5"
+            >
+              <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-cyan-400/40 to-transparent" />
+
+              <div className="flex items-start justify-between gap-4">
+                {/* Info de la solicitud */}
+                <div className="flex-1 space-y-1.5">
+                  <div className="flex items-center gap-3">
+                    <p className="text-cyan-100 font-semibold text-lg">
+                      {req.name}
+                    </p>
+                    {statusBadge(req.status)}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-sm">
+                    <div>
+                      <span className="text-cyan-400/60">Usuario: </span>
+                      <span className="text-cyan-200 font-mono">
+                        {req.username}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-cyan-400/60">Email: </span>
+                      <span className="text-cyan-200">{req.email}</span>
+                    </div>
+                    <div>
+                      <span className="text-cyan-400/60">Rol solicitado: </span>
+                      <span className="text-purple-300 font-medium">
+                        {roleLabel[req.role] ?? req.role}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="text-xs text-cyan-400/40">
+                    Solicitado:{" "}
+                    {new Date(req.requestedAt).toLocaleString("es-CO")}
+                    {req.reviewedAt && (
+                      <span className="ml-3">
+                        Revisado:{" "}
+                        {new Date(req.reviewedAt).toLocaleString("es-CO")}
+                      </span>
+                    )}
+                    {req.rejectionReason && (
+                      <span className="ml-3 text-red-400/70">
+                        Motivo: {req.rejectionReason}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Botones de acción (solo para pendientes) */}
+                {req.status === "pending" && rejectingId !== req.id && (
+                  <div className="flex gap-2 shrink-0">
+                    <button
+                      onClick={() => handleApprove(req.id)}
+                      className="flex items-center gap-2 px-4 py-2 bg-emerald-600/20 hover:bg-emerald-600/40 border border-emerald-400/30 rounded-lg text-emerald-300 text-sm transition-all"
+                    >
+                      <CheckCircle className="w-4 h-4" />
+                      Aprobar
+                    </button>
+                    <button
+                      onClick={() => {
+                        setRejectingId(req.id);
+                        setRejectReason("");
+                      }}
+                      className="flex items-center gap-2 px-4 py-2 bg-red-600/20 hover:bg-red-600/40 border border-red-400/30 rounded-lg text-red-300 text-sm transition-all"
+                    >
+                      <XCircle className="w-4 h-4" />
+                      Rechazar
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Formulario de rechazo inline */}
+              {req.status === "pending" && rejectingId === req.id && (
+                <div className="mt-4 p-4 bg-red-950/30 border border-red-500/20 rounded-lg space-y-3">
+                  <p className="text-red-200 text-sm font-medium">
+                    Motivo del rechazo:
+                  </p>
+                  <textarea
+                    value={rejectReason}
+                    onChange={(e) => setRejectReason(e.target.value)}
+                    placeholder="Escribe el motivo del rechazo..."
+                    rows={2}
+                    className="w-full px-3 py-2 bg-black/60 border border-red-400/30 rounded-lg text-white placeholder:text-gray-500 focus:outline-none focus:border-red-400/60 text-sm resize-none"
+                  />
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => handleReject(req.id)}
+                      disabled={!rejectReason.trim()}
+                      className="flex items-center gap-2 px-4 py-2 bg-red-600/40 hover:bg-red-600/60 border border-red-400/40 rounded-lg text-red-200 text-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      <XCircle className="w-4 h-4" />
+                      Confirmar rechazo
+                    </button>
+                    <button
+                      onClick={() => {
+                        setRejectingId(null);
+                        setRejectReason("");
+                      }}
+                      className="px-4 py-2 bg-black/40 hover:bg-black/60 border border-cyan-400/20 rounded-lg text-cyan-300/60 text-sm transition-all"
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// =====================================================
+// HISTORIAL DE DÍAS
+// =====================================================
+
+interface BusinessDaySummary {
+  id: number;
+  date: string;
+  status: "open" | "closed";
+  cashBalance: number;
+  totalShifts: number;
+  totalBases: number;
+  totalAwards: number;
+  totalVales: number;
+}
+
+interface BusinessDayDetail {
+  id: number;
+  date: string;
+  status: string;
+  cashBalance: number;
+  shifts: TurnoDetail[];
+  doorkeeperMaxCount: number;
+  doorkeeperLogs: Array<{
+    id: number;
+    time: string;
+    action: string;
+    count: number;
+  }>;
+  kitchenCount: {
+    nevera: Array<{ name: string; emoji: string; count: number }>;
+    congelador: Array<{ name: string; emoji: string; count: number }>;
+    updatedBy: string | null;
+    updatedAt: string | null;
+  } | null;
+}
+
+function HistorialSection() {
+  const [days, setDays] = useState<BusinessDaySummary[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [detail, setDetail] = useState<BusinessDayDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
+
+  useEffect(() => {
+    apiRequest<BusinessDaySummary[]>("/api/v1/cashier/days")
+      .then((data) => {
+        setDays(data);
+        setLoading(false);
+      })
+      .catch((err) => {
+        setError(
+          err instanceof Error ? err.message : "Error al cargar historial",
+        );
+        setLoading(false);
+      });
+  }, []);
+
+  const handleViewDetail = async (date: string) => {
+    setSelectedDate(date);
+    setDetailLoading(true);
+    setDetailError(null);
+    setDetail(null);
+    try {
+      const data = await apiRequest<BusinessDayDetail>(
+        `/api/v1/cashier/days/${date}`,
+      );
+      setDetail(data);
+    } catch (err) {
+      setDetailError(
+        err instanceof Error ? err.message : "Error al cargar detalle del día",
+      );
+    } finally {
+      setDetailLoading(false);
+    }
+  };
+
+  const handleBack = () => {
+    setSelectedDate(null);
+    setDetail(null);
+    setDetailError(null);
+  };
+
+  // ---- Vista de detalle ----
+  if (selectedDate) {
+    return (
+      <div className="space-y-6">
+        {/* Botón volver */}
+        <button
+          onClick={handleBack}
+          className="flex items-center gap-2 px-4 py-2 bg-cyan-600/20 hover:bg-cyan-600/40 border border-cyan-400/30 rounded-lg text-cyan-300 transition-all text-sm"
+        >
+          <ChevronLeft className="w-4 h-4" />
+          Volver a la lista
+        </button>
+
+        {detailLoading && (
+          <div className="flex items-center justify-center py-20">
+            <div className="text-cyan-400 animate-pulse text-lg">
+              Cargando detalle...
+            </div>
+          </div>
+        )}
+
+        {detailError && (
+          <div className="p-4 bg-red-900/40 text-red-100 rounded-xl border border-red-500/30">
+            {detailError}
+          </div>
+        )}
+
+        {detail && (
+          <>
+            {/* Header */}
+            <div className="relative backdrop-blur-xl bg-gradient-to-br from-black/50 via-cyan-950/20 to-black/50 border border-cyan-400/20 rounded-xl p-6">
+              <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-cyan-400/40 to-transparent" />
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-2xl text-cyan-100 font-bold">
+                    {detail.date}
+                  </h2>
+                  <p className="text-cyan-400/60 text-sm mt-1">
+                    Detalle completo del día
+                  </p>
+                </div>
+                <span
+                  className={`px-3 py-1.5 rounded-full text-sm font-medium border ${
+                    detail.status === "closed"
+                      ? "bg-emerald-600/20 border-emerald-400/30 text-emerald-300"
+                      : "bg-yellow-600/20 border-yellow-400/30 text-yellow-300"
+                  }`}
+                >
+                  {detail.status === "closed" ? "Cerrado" : "Abierto"}
+                </span>
+              </div>
+            </div>
+
+            {/* Cards de resumen */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              {[
+                {
+                  label: "Saldo final",
+                  value: formatCOP(detail.cashBalance),
+                  color: "emerald",
+                  icon: DollarSign,
+                },
+                {
+                  label: "Aforo máximo del día",
+                  value: `${detail.doorkeeperMaxCount} personas`,
+                  color: "cyan",
+                  icon: Users,
+                },
+                {
+                  label: "Turnos cerrados",
+                  value: `${detail.shifts.length}`,
+                  color: "purple",
+                  icon: Clock,
+                },
+              ].map((card, i) => (
+                <div
+                  key={i}
+                  className={`relative backdrop-blur-xl bg-gradient-to-br from-black/50 via-${card.color}-950/20 to-black/50 border border-${card.color}-400/20 rounded-xl p-5`}
+                >
+                  <div
+                    className={`absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-${card.color}-400/40 to-transparent`}
+                  />
+                  <card.icon
+                    className={`w-6 h-6 text-${card.color}-400 mb-2`}
+                  />
+                  <p
+                    className={`text-${card.color}-400/60 text-xs uppercase mb-1`}
+                  >
+                    {card.label}
+                  </p>
+                  <p
+                    className={`text-${card.color}-100 text-xl font-bold font-mono`}
+                  >
+                    {card.value}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            {/* Turnos del día */}
+            {detail.shifts.length > 0 && (
+              <div className="relative backdrop-blur-xl bg-gradient-to-br from-black/50 via-cyan-950/20 to-black/50 border border-cyan-400/20 rounded-xl overflow-hidden">
+                <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-cyan-400/40 to-transparent" />
+                <div className="p-4 border-b border-cyan-400/10">
+                  <h3 className="text-cyan-100 font-semibold flex items-center gap-2">
+                    <Clock className="w-5 h-5 text-cyan-400" />
+                    Turnos del día
+                  </h3>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full">
+                    <thead className="bg-cyan-600/10">
+                      <tr className="border-b border-cyan-400/20">
+                        <th className="px-4 py-3 text-left text-cyan-300/60 text-xs uppercase">
+                          Usuario
+                        </th>
+                        <th className="px-4 py-3 text-left text-cyan-300/60 text-xs uppercase">
+                          Rol
+                        </th>
+                        <th className="px-4 py-3 text-left text-cyan-300/60 text-xs uppercase">
+                          Inicio
+                        </th>
+                        <th className="px-4 py-3 text-left text-cyan-300/60 text-xs uppercase">
+                          Cierre
+                        </th>
+                        <th className="px-4 py-3 text-right text-cyan-300/60 text-xs uppercase">
+                          Bases
+                        </th>
+                        <th className="px-4 py-3 text-right text-cyan-300/60 text-xs uppercase">
+                          Premios
+                        </th>
+                        <th className="px-4 py-3 text-right text-cyan-300/60 text-xs uppercase">
+                          Diferencia
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {detail.shifts.map((t, i) => (
+                        <tr
+                          key={i}
+                          className="border-b border-cyan-400/10 hover:bg-cyan-400/5"
+                        >
+                          <td className="px-4 py-3 text-cyan-100">{t.user}</td>
+                          <td className="px-4 py-3 text-cyan-200">{t.role}</td>
+                          <td className="px-4 py-3 text-cyan-200">{t.start}</td>
+                          <td className="px-4 py-3 text-cyan-200">{t.end}</td>
+                          <td className="px-4 py-3 text-right text-cyan-200 font-mono">
+                            {formatCOP(t.totalBases)}
+                          </td>
+                          <td className="px-4 py-3 text-right text-cyan-200 font-mono">
+                            {formatCOP(t.totalAwards)}
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono">
+                            {t.diff === 0 ? (
+                              <span className="text-emerald-400">
+                                {formatCOP(0)}
+                              </span>
+                            ) : (
+                              <span
+                                className={`${
+                                  t.diff < 0
+                                    ? "text-yellow-400"
+                                    : "text-red-400"
+                                }`}
+                              >
+                                {t.diff < 0 ? "+" : "-"}
+                                {formatCOP(Math.abs(t.diff))}
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* Conteo de Cocina */}
+            {detail.kitchenCount && (
+              <div className="relative backdrop-blur-xl bg-gradient-to-br from-black/50 via-emerald-950/20 to-black/50 border border-emerald-400/20 rounded-xl p-5">
+                <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-emerald-400/40 to-transparent" />
+                <h3 className="text-emerald-100 font-semibold flex items-center gap-2 mb-4">
+                  <ChefHat className="w-5 h-5 text-emerald-400" />
+                  Conteo de Cocina
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                  <div>
+                    <p className="text-emerald-400/60 text-xs uppercase mb-2">
+                      Nevera
+                    </p>
+                    <div className="space-y-1">
+                      {detail.kitchenCount.nevera.map((item, i) => (
+                        <div
+                          key={i}
+                          className="flex items-center justify-between py-1 border-b border-emerald-400/10"
+                        >
+                          <span className="text-emerald-200 text-sm">
+                            {item.emoji} {item.name}
+                          </span>
+                          <span className="text-emerald-100 font-mono font-semibold">
+                            {item.count}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <p className="text-emerald-400/60 text-xs uppercase mb-2">
+                      Congelador
+                    </p>
+                    <div className="space-y-1">
+                      {detail.kitchenCount.congelador.map((item, i) => (
+                        <div
+                          key={i}
+                          className="flex items-center justify-between py-1 border-b border-emerald-400/10"
+                        >
+                          <span className="text-emerald-200 text-sm">
+                            {item.emoji} {item.name}
+                          </span>
+                          <span className="text-emerald-100 font-mono font-semibold">
+                            {item.count}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+                {detail.kitchenCount.updatedBy && (
+                  <p className="text-emerald-400/40 text-xs mt-3">
+                    Actualizado por: {detail.kitchenCount.updatedBy}
+                    {detail.kitchenCount.updatedAt &&
+                      ` · ${new Date(
+                        detail.kitchenCount.updatedAt,
+                      ).toLocaleString("es-CO")}`}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {/* Registro de Portería */}
+            {detail.doorkeeperLogs.length > 0 && (
+              <div className="relative backdrop-blur-xl bg-gradient-to-br from-black/50 via-purple-950/20 to-black/50 border border-purple-400/20 rounded-xl p-5">
+                <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-purple-400/40 to-transparent" />
+                <h3 className="text-purple-100 font-semibold flex items-center gap-2 mb-4">
+                  <Users className="w-5 h-5 text-purple-400" />
+                  Registro de Portería
+                </h3>
+                <div className="overflow-x-auto">
+                  <table className="w-full">
+                    <thead className="bg-purple-600/10">
+                      <tr className="border-b border-purple-400/20">
+                        <th className="px-4 py-2 text-left text-purple-300/60 text-xs uppercase">
+                          Hora
+                        </th>
+                        <th className="px-4 py-2 text-left text-purple-300/60 text-xs uppercase">
+                          Acción
+                        </th>
+                        <th className="px-4 py-2 text-right text-purple-300/60 text-xs uppercase">
+                          Aforo
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {detail.doorkeeperLogs.map((log, i) => (
+                        <tr
+                          key={i}
+                          className="border-b border-purple-400/10 hover:bg-purple-400/5"
+                        >
+                          <td className="px-4 py-2 text-purple-200 font-mono text-sm">
+                            {log.time}
+                          </td>
+                          <td className="px-4 py-2">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-xs border ${
+                                log.action === "IN"
+                                  ? "bg-emerald-600/20 border-emerald-400/30 text-emerald-300"
+                                  : "bg-red-600/20 border-red-400/30 text-red-300"
+                              }`}
+                            >
+                              {log.action === "IN" ? "Entrada" : "Salida"}
+                            </span>
+                          </td>
+                          <td className="px-4 py-2 text-right text-purple-100 font-mono font-semibold">
+                            {log.count}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    );
+  }
+
+  // ---- Vista de lista ----
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-20">
+        <div className="text-cyan-400 animate-pulse text-lg">
+          Cargando historial...
+        </div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="p-4 bg-red-900/40 text-red-100 rounded-xl border border-red-500/30">
+        {error}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="relative backdrop-blur-xl bg-gradient-to-br from-black/50 via-cyan-950/20 to-black/50 border border-cyan-400/20 rounded-xl overflow-hidden">
+        <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-cyan-400/40 to-transparent" />
+
+        {days.length === 0 ? (
+          <div className="p-12 text-center">
+            <Calendar className="w-12 h-12 text-cyan-400/30 mx-auto mb-4" />
+            <p className="text-cyan-300/50 text-lg">No hay días registrados</p>
+          </div>
+        ) : (
+          <>
+            {/* Desktop table */}
+            <div className="hidden lg:block overflow-x-auto">
+              <table className="w-full">
+                <thead className="bg-cyan-600/10">
+                  <tr className="border-b border-cyan-400/20">
+                    <th className="px-4 py-3 text-left text-cyan-300/60 text-xs uppercase">
+                      Fecha
+                    </th>
+                    <th className="px-4 py-3 text-left text-cyan-300/60 text-xs uppercase">
+                      Estado
+                    </th>
+                    <th className="px-4 py-3 text-right text-cyan-300/60 text-xs uppercase">
+                      Saldo
+                    </th>
+                    <th className="px-4 py-3 text-right text-cyan-300/60 text-xs uppercase">
+                      Turnos
+                    </th>
+                    <th className="px-4 py-3 text-right text-cyan-300/60 text-xs uppercase">
+                      Bases
+                    </th>
+                    <th className="px-4 py-3 text-right text-cyan-300/60 text-xs uppercase">
+                      Premios
+                    </th>
+                    <th className="px-4 py-3 text-right text-cyan-300/60 text-xs uppercase">
+                      Vales
+                    </th>
+                    <th className="px-4 py-3 text-center text-cyan-300/60 text-xs uppercase">
+                      Acciones
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {days.map((day) => (
+                    <tr
+                      key={day.id}
+                      className="border-b border-cyan-400/10 hover:bg-cyan-400/5"
+                    >
+                      <td className="px-4 py-3 text-cyan-100 font-mono">
+                        {day.date}
+                      </td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs border ${
+                            day.status === "closed"
+                              ? "bg-emerald-600/20 border-emerald-400/30 text-emerald-300"
+                              : "bg-yellow-600/20 border-yellow-400/30 text-yellow-300"
+                          }`}
+                        >
+                          {day.status === "closed" ? (
+                            <CheckCircle className="w-3 h-3" />
+                          ) : (
+                            <Activity className="w-3 h-3" />
+                          )}
+                          {day.status === "closed" ? "Cerrado" : "Abierto"}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right text-emerald-300 font-mono">
+                        {formatCOP(day.cashBalance)}
+                      </td>
+                      <td className="px-4 py-3 text-right text-cyan-200">
+                        {day.totalShifts}
+                      </td>
+                      <td className="px-4 py-3 text-right text-cyan-200 font-mono">
+                        {formatCOP(day.totalBases)}
+                      </td>
+                      <td className="px-4 py-3 text-right text-cyan-200 font-mono">
+                        {formatCOP(day.totalAwards)}
+                      </td>
+                      <td className="px-4 py-3 text-right text-cyan-200">
+                        {day.totalVales}
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        <button
+                          onClick={() => handleViewDetail(day.date)}
+                          className="flex items-center gap-2 px-3 py-1.5 bg-cyan-600/20 hover:bg-cyan-600/40 border border-cyan-400/30 rounded-lg text-cyan-300 text-sm transition-all mx-auto"
+                        >
+                          <Eye className="w-4 h-4" />
+                          Ver detalle
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Mobile cards */}
+            <div className="lg:hidden p-3 space-y-3">
+              {days.map((day) => (
+                <div
+                  key={day.id}
+                  className="bg-black/40 p-4 rounded-lg border border-cyan-400/20"
+                >
+                  <div className="flex items-start justify-between mb-3">
+                    <p className="text-cyan-100 font-mono font-semibold">
+                      {day.date}
+                    </p>
+                    <span
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs border ${
+                        day.status === "closed"
+                          ? "bg-emerald-600/20 border-emerald-400/30 text-emerald-300"
+                          : "bg-yellow-600/20 border-yellow-400/30 text-yellow-300"
+                      }`}
+                    >
+                      {day.status === "closed" ? "Cerrado" : "Abierto"}
+                    </span>
+                  </div>
+                  <div className="space-y-2 text-sm mb-3">
+                    <div className="flex justify-between">
+                      <span className="text-cyan-400/60">Saldo:</span>
+                      <span className="text-emerald-300 font-mono">
+                        {formatCOP(day.cashBalance)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-cyan-400/60">Turnos:</span>
+                      <span className="text-cyan-200">{day.totalShifts}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-cyan-400/60">Bases:</span>
+                      <span className="text-cyan-200 font-mono">
+                        {formatCOP(day.totalBases)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-cyan-400/60">Premios:</span>
+                      <span className="text-cyan-200 font-mono">
+                        {formatCOP(day.totalAwards)}
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => handleViewDetail(day.date)}
+                    className="w-full flex items-center justify-center gap-2 px-4 py-2 bg-cyan-600/20 hover:bg-cyan-600/40 border border-cyan-400/30 rounded-lg text-cyan-300 text-sm transition-all"
+                  >
+                    <Eye className="w-4 h-4" />
+                    Ver detalle
+                  </button>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
     </div>
   );
 }

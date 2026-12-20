@@ -1,5 +1,6 @@
 from datetime import date, datetime
 
+from app.infrastructure.database import Base
 from sqlalchemy import (
     JSON,
     Column,
@@ -13,8 +14,6 @@ from sqlalchemy import (
     UniqueConstraint,
 )
 from sqlalchemy.orm import relationship
-
-from app.infrastructure.database import Base
 
 
 def utcnow() -> datetime:
@@ -39,7 +38,9 @@ class Shift(Base):
     __tablename__ = "shifts"
 
     id = Column(Integer, primary_key=True)
-    business_day_id = Column(Integer, ForeignKey("business_days.id"), nullable=False, index=True)
+    business_day_id = Column(
+        Integer, ForeignKey("business_days.id"), nullable=False, index=True
+    )
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
     role = Column(String(50), nullable=False)
     status = Column(String(20), nullable=False, default="open")  # open | closed
@@ -49,7 +50,9 @@ class Shift(Base):
 
     business_day = relationship("BusinessDay", back_populates="shifts")
     user = relationship("User")
-    bases = relationship("BaseDelivery", back_populates="shift", cascade="all, delete-orphan")
+    bases = relationship(
+        "BaseDelivery", back_populates="shift", cascade="all, delete-orphan"
+    )
     awards = relationship("Award", back_populates="shift", cascade="all, delete-orphan")
     closing = relationship("ShiftClosing", back_populates="shift", uselist=False)
 
@@ -87,8 +90,12 @@ class CashMovement(Base):
     __tablename__ = "cash_movements"
 
     id = Column(Integer, primary_key=True)
-    business_day_id = Column(Integer, ForeignKey("business_days.id"), nullable=False, index=True)
-    movement_type = Column(String(30), nullable=False)  # BASE | BONO | SALE | ADJUST | OPENING
+    business_day_id = Column(
+        Integer, ForeignKey("business_days.id"), nullable=False, index=True
+    )
+    movement_type = Column(
+        String(30), nullable=False
+    )  # BASE | BONO | SALE | ADJUST | OPENING
     amount = Column(Float, nullable=False)  # signed: negative = cash out
     balance_after = Column(Float, nullable=False)
     description = Column(Text, nullable=True)
@@ -105,7 +112,9 @@ class ShiftClosing(Base):
     __tablename__ = "shift_closings"
 
     id = Column(Integer, primary_key=True)
-    shift_id = Column(Integer, ForeignKey("shifts.id"), nullable=False, unique=True, index=True)
+    shift_id = Column(
+        Integer, ForeignKey("shifts.id"), nullable=False, unique=True, index=True
+    )
     expected_amount = Column(Float, nullable=False)
     delivered_amount = Column(Float, nullable=False)
     difference = Column(Float, nullable=False)
@@ -122,7 +131,9 @@ class Vale(Base):
     __tablename__ = "vales"
 
     id = Column(Integer, primary_key=True)
-    closing_id = Column(Integer, ForeignKey("shift_closings.id"), nullable=False, unique=True)
+    closing_id = Column(
+        Integer, ForeignKey("shift_closings.id"), nullable=False, unique=True
+    )
     vale_type = Column(String(20), nullable=False)  # FALTANTE | SOBRANTE
     value = Column(Float, nullable=False)
     observations = Column(Text, nullable=True)
@@ -137,10 +148,14 @@ class Vale(Base):
 
 class MachineReading(Base):
     __tablename__ = "machine_readings"
-    __table_args__ = (UniqueConstraint("business_day_id", "machine_no", name="uq_machine_day"),)
+    __table_args__ = (
+        UniqueConstraint("business_day_id", "machine_no", name="uq_machine_day"),
+    )
 
     id = Column(Integer, primary_key=True)
-    business_day_id = Column(Integer, ForeignKey("business_days.id"), nullable=False, index=True)
+    business_day_id = Column(
+        Integer, ForeignKey("business_days.id"), nullable=False, index=True
+    )
     machine_no = Column(Integer, nullable=False)
     total_in = Column(Float, nullable=False, default=0)
     total_out = Column(Float, nullable=False, default=0)
@@ -166,7 +181,9 @@ class KitchenCount(Base):
     __tablename__ = "kitchen_counts"
 
     id = Column(Integer, primary_key=True)
-    business_day_id = Column(Integer, ForeignKey("business_days.id"), nullable=False, unique=True)
+    business_day_id = Column(
+        Integer, ForeignKey("business_days.id"), nullable=False, unique=True
+    )
     nevera = Column(JSON, nullable=False, default=list)
     congelador = Column(JSON, nullable=False, default=list)
     updated_by = Column(String(100), nullable=True)
@@ -177,7 +194,9 @@ class DoorkeeperLog(Base):
     __tablename__ = "doorkeeper_logs"
 
     id = Column(Integer, primary_key=True)
-    business_day_id = Column(Integer, ForeignKey("business_days.id"), nullable=False, index=True)
+    business_day_id = Column(
+        Integer, ForeignKey("business_days.id"), nullable=False, index=True
+    )
     action = Column(String(10), nullable=False)  # IN | OUT
     current_count = Column(Integer, nullable=False)
     actor_id = Column(Integer, ForeignKey("users.id"), nullable=True)
@@ -189,7 +208,9 @@ class Sale(Base):
     __tablename__ = "sales"
 
     id = Column(Integer, primary_key=True)
-    business_day_id = Column(Integer, ForeignKey("business_days.id"), nullable=False, index=True)
+    business_day_id = Column(
+        Integer, ForeignKey("business_days.id"), nullable=False, index=True
+    )
     product = Column(String(255), nullable=False)
     quantity = Column(Integer, nullable=False)
     unit_price = Column(Float, nullable=False)
@@ -197,6 +218,24 @@ class Sale(Base):
     actor_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime, nullable=False, default=utcnow)
     time_label = Column(String(20), nullable=False, default="")
+
+
+class UserRequest(Base):
+    __tablename__ = "user_requests"
+
+    id = Column(Integer, primary_key=True)
+    username = Column(String(100), unique=True, nullable=False, index=True)
+    email = Column(String(255), unique=True, nullable=False, index=True)
+    password_hash = Column(String(255), nullable=False)
+    role = Column(String(50), nullable=False, default="cashier")
+    name = Column(String(255), nullable=False, default="")
+    status = Column(
+        String(20), nullable=False, default="pending"
+    )  # pending | approved | rejected
+    requested_at = Column(DateTime, nullable=False, default=utcnow)
+    reviewed_at = Column(DateTime, nullable=True)
+    reviewed_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    rejection_reason = Column(Text, nullable=True)
 
 
 class AuditEvent(Base):

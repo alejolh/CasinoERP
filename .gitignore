@@ -11,3 +11,4 @@ dist
 .DS_Store
 backups/
 apps/api/.test.db
+.vercel

@@ -3,12 +3,10 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy.orm import Session, joinedload
-
 from app.core.config import settings
 from app.domains.operations.models import (
-    Award,
     AuditEvent,
+    Award,
     BaseDelivery,
     BusinessDay,
     CashMovement,
@@ -38,6 +36,7 @@ from app.domains.operations.schemas import (
 )
 from app.domains.users.models import User
 from app.domains.users.repository import UserRepository
+from sqlalchemy.orm import Session, joinedload
 
 
 class OperationsError(ValueError):
@@ -76,7 +75,9 @@ def get_or_create_business_day(db: Session, actor: User | None = None) -> Busine
     today = date.today()
     day = db.query(BusinessDay).filter(BusinessDay.day_date == today).first()
     if day is None:
-        day = BusinessDay(day_date=today, status="open", opened_by_id=actor.id if actor else None)
+        day = BusinessDay(
+            day_date=today, status="open", opened_by_id=actor.id if actor else None
+        )
         db.add(day)
         db.flush()
         opening = CashMovement(
@@ -89,7 +90,13 @@ def get_or_create_business_day(db: Session, actor: User | None = None) -> Busine
             time_label=time_now_label(),
         )
         db.add(opening)
-        _audit(db, actor=actor, action="business_day.open", entity="business_day", entity_id=day.id)
+        _audit(
+            db,
+            actor=actor,
+            action="business_day.open",
+            entity="business_day",
+            entity_id=day.id,
+        )
         db.commit()
         db.refresh(day)
     return day
@@ -137,7 +144,9 @@ def _add_cash_movement(
     return movement
 
 
-def get_or_create_shift(db: Session, *, day: BusinessDay, user: User, role: str | None = None) -> Shift:
+def get_or_create_shift(
+    db: Session, *, day: BusinessDay, user: User, role: str | None = None
+) -> Shift:
     shift_role = role or user.role
     shift = (
         db.query(Shift)
@@ -239,7 +248,10 @@ def list_promoter_shifts(db: Session, day: BusinessDay) -> list[dict[str, Any]]:
             joinedload(Shift.awards),
             joinedload(Shift.closing).joinedload(ShiftClosing.vale),
         )
-        .filter(Shift.business_day_id == day.id, Shift.role.in_(["promoter", "jefe-de-sala"]))
+        .filter(
+            Shift.business_day_id == day.id,
+            Shift.role.in_(["promoter", "jefe-de-sala"]),
+        )
         .order_by(Shift.id.asc())
         .all()
     )
@@ -248,7 +260,12 @@ def list_promoter_shifts(db: Session, day: BusinessDay) -> list[dict[str, Any]]:
 
 def get_cashier_state(db: Session, actor: User) -> dict[str, Any]:
     day = get_or_create_business_day(db, actor)
-    get_or_create_shift(db, day=day, user=actor, role="cashier" if actor.role == "cashier" else actor.role)
+    get_or_create_shift(
+        db,
+        day=day,
+        user=actor,
+        role="cashier" if actor.role == "cashier" else actor.role,
+    )
     db.commit()
     return {
         "businessDayId": day.id,
@@ -258,7 +275,9 @@ def get_cashier_state(db: Session, actor: User) -> dict[str, Any]:
     }
 
 
-def create_promoter(db: Session, actor: User, payload: CreatePromoterRequest) -> dict[str, Any]:
+def create_promoter(
+    db: Session, actor: User, payload: CreatePromoterRequest
+) -> dict[str, Any]:
     day = get_or_create_business_day(db, actor)
     repo = UserRepository(db)
     username = (payload.username or payload.name).strip().lower().replace(" ", "")
@@ -272,7 +291,14 @@ def create_promoter(db: Session, actor: User, payload: CreatePromoterRequest) ->
         name=payload.name.strip(),
     )
     shift = get_or_create_shift(db, day=day, user=user, role="promoter")
-    _audit(db, actor=actor, action="promoter.create", entity="user", entity_id=user.id, payload={"shift_id": shift.id})
+    _audit(
+        db,
+        actor=actor,
+        action="promoter.create",
+        entity="user",
+        entity_id=user.id,
+        payload={"shift_id": shift.id},
+    )
     db.commit()
     db.refresh(shift)
     shift = (
@@ -289,10 +315,18 @@ def create_promoter(db: Session, actor: User, payload: CreatePromoterRequest) ->
     return serialize_promoter_shift(shift)
 
 
-def _resolve_promoter_shift(db: Session, day: BusinessDay, payload: DeliverBaseRequest) -> Shift:
+def _resolve_promoter_shift(
+    db: Session, day: BusinessDay, payload: DeliverBaseRequest
+) -> Shift:
     shift = None
     if payload.promoter_shift_id:
-        shift = db.query(Shift).filter(Shift.id == payload.promoter_shift_id, Shift.business_day_id == day.id).first()
+        shift = (
+            db.query(Shift)
+            .filter(
+                Shift.id == payload.promoter_shift_id, Shift.business_day_id == day.id
+            )
+            .first()
+        )
     elif payload.promoter_user_id:
         user = UserRepository(db).get_by_id(payload.promoter_user_id)
         if user:
@@ -308,7 +342,9 @@ def _resolve_promoter_shift(db: Session, day: BusinessDay, payload: DeliverBaseR
     return shift
 
 
-def deliver_base(db: Session, actor: User, payload: DeliverBaseRequest) -> dict[str, Any]:
+def deliver_base(
+    db: Session, actor: User, payload: DeliverBaseRequest
+) -> dict[str, Any]:
     day = get_or_create_business_day(db, actor)
     shift = _resolve_promoter_shift(db, day, payload)
     base = BaseDelivery(
@@ -343,7 +379,9 @@ def deliver_base(db: Session, actor: User, payload: DeliverBaseRequest) -> dict[
     return get_cashier_state(db, actor)
 
 
-def register_bonus(db: Session, actor: User, payload: RegisterBonusRequest) -> dict[str, Any]:
+def register_bonus(
+    db: Session, actor: User, payload: RegisterBonusRequest
+) -> dict[str, Any]:
     day = get_or_create_business_day(db, actor)
     movement = _add_cash_movement(
         db,
@@ -365,14 +403,28 @@ def register_bonus(db: Session, actor: User, payload: RegisterBonusRequest) -> d
     return get_cashier_state(db, actor)
 
 
-def rename_promoter(db: Session, actor: User, shift_id: int, payload: RenamePromoterRequest) -> dict[str, Any]:
-    shift = db.query(Shift).options(joinedload(Shift.user)).filter(Shift.id == shift_id).first()
+def rename_promoter(
+    db: Session, actor: User, shift_id: int, payload: RenamePromoterRequest
+) -> dict[str, Any]:
+    shift = (
+        db.query(Shift)
+        .options(joinedload(Shift.user))
+        .filter(Shift.id == shift_id)
+        .first()
+    )
     if shift is None:
         raise OperationsError("turno no encontrado")
     shift.display_name = payload.name.strip()
     if shift.user:
         shift.user.name = payload.name.strip()
-    _audit(db, actor=actor, action="promoter.rename", entity="shift", entity_id=shift.id, payload={"name": payload.name})
+    _audit(
+        db,
+        actor=actor,
+        action="promoter.rename",
+        entity="shift",
+        entity_id=shift.id,
+        payload={"name": payload.name},
+    )
     db.commit()
     return get_cashier_state(db, actor)
 
@@ -417,7 +469,9 @@ def get_my_promoter_state(db: Session, actor: User) -> dict[str, Any]:
     }
 
 
-def register_award(db: Session, actor: User, payload: RegisterAwardRequest) -> dict[str, Any]:
+def register_award(
+    db: Session, actor: User, payload: RegisterAwardRequest
+) -> dict[str, Any]:
     day = get_or_create_business_day(db, actor)
     role = actor.role if actor.role in {"promoter", "jefe-de-sala"} else "promoter"
     shift = get_or_create_shift(db, day=day, user=actor, role=role)
@@ -425,14 +479,20 @@ def register_award(db: Session, actor: User, payload: RegisterAwardRequest) -> d
         raise OperationsError("turno cerrado")
 
     if payload.award_id:
-        award = db.query(Award).filter(Award.id == payload.award_id, Award.shift_id == shift.id).first()
+        award = (
+            db.query(Award)
+            .filter(Award.id == payload.award_id, Award.shift_id == shift.id)
+            .first()
+        )
         if award is None:
             raise OperationsError("premio no encontrado")
         award.machine_no = payload.machine
         award.amount = payload.amount
         if payload.time:
             award.time_label = payload.time
-        _audit(db, actor=actor, action="award.update", entity="award", entity_id=award.id)
+        _audit(
+            db, actor=actor, action="award.update", entity="award", entity_id=award.id
+        )
     else:
         award = Award(
             shift_id=shift.id,
@@ -443,13 +503,17 @@ def register_award(db: Session, actor: User, payload: RegisterAwardRequest) -> d
         )
         db.add(award)
         db.flush()
-        _audit(db, actor=actor, action="award.create", entity="award", entity_id=award.id)
+        _audit(
+            db, actor=actor, action="award.create", entity="award", entity_id=award.id
+        )
 
     db.commit()
     return get_my_promoter_state(db, actor)
 
 
-def register_manual_base(db: Session, actor: User, payload: ManualBaseRequest) -> dict[str, Any]:
+def register_manual_base(
+    db: Session, actor: User, payload: ManualBaseRequest
+) -> dict[str, Any]:
     day = get_or_create_business_day(db, actor)
     role = actor.role if actor.role in {"promoter", "jefe-de-sala"} else "promoter"
     shift = get_or_create_shift(db, day=day, user=actor, role=role)
@@ -457,13 +521,25 @@ def register_manual_base(db: Session, actor: User, payload: ManualBaseRequest) -
         raise OperationsError("turno cerrado")
 
     if payload.base_id:
-        base = db.query(BaseDelivery).filter(BaseDelivery.id == payload.base_id, BaseDelivery.shift_id == shift.id).first()
+        base = (
+            db.query(BaseDelivery)
+            .filter(
+                BaseDelivery.id == payload.base_id, BaseDelivery.shift_id == shift.id
+            )
+            .first()
+        )
         if base is None:
             raise OperationsError("base no encontrada")
         base.amount = payload.amount
         if payload.time:
             base.time_label = payload.time
-        _audit(db, actor=actor, action="base.update", entity="base_delivery", entity_id=base.id)
+        _audit(
+            db,
+            actor=actor,
+            action="base.update",
+            entity="base_delivery",
+            entity_id=base.id,
+        )
     else:
         base = BaseDelivery(
             shift_id=shift.id,
@@ -475,7 +551,13 @@ def register_manual_base(db: Session, actor: User, payload: ManualBaseRequest) -
         )
         db.add(base)
         db.flush()
-        _audit(db, actor=actor, action="base.manual", entity="base_delivery", entity_id=base.id)
+        _audit(
+            db,
+            actor=actor,
+            action="base.manual",
+            entity="base_delivery",
+            entity_id=base.id,
+        )
 
     db.commit()
     return get_my_promoter_state(db, actor)
@@ -486,8 +568,15 @@ def close_shift(db: Session, actor: User, payload: CloseShiftRequest) -> dict[st
     role = actor.role if actor.role in {"promoter", "jefe-de-sala"} else "promoter"
     shift = (
         db.query(Shift)
-        .options(joinedload(Shift.bases), joinedload(Shift.awards), joinedload(Shift.closing))
-        .filter(Shift.business_day_id == day.id, Shift.user_id == actor.id, Shift.role == role, Shift.status == "open")
+        .options(
+            joinedload(Shift.bases), joinedload(Shift.awards), joinedload(Shift.closing)
+        )
+        .filter(
+            Shift.business_day_id == day.id,
+            Shift.user_id == actor.id,
+            Shift.role == role,
+            Shift.status == "open",
+        )
         .first()
     )
     if shift is None:
@@ -498,12 +587,31 @@ def close_shift(db: Session, actor: User, payload: CloseShiftRequest) -> dict[st
     total_bases = sum(b.amount for b in shift.bases)
     total_awards = sum(a.amount for a in shift.awards)
     expected = total_bases - total_awards
+    actual_difference = expected - payload.delivered_amount
+    has_difference = abs(actual_difference) >= 1
+    closing_signature = payload.closing_signature or (
+        payload.vale.closingSignature if payload.vale else ""
+    )
+
+    if not closing_signature:
+        raise OperationsError("la firma de cierre es obligatoria")
+    if has_difference:
+        if (
+            payload.vale is None
+            or not payload.vale.observations.strip()
+            or not payload.vale.signature
+        ):
+            raise OperationsError(
+                "el descuadre requiere observaciones y las dos firmas"
+            )
+    elif payload.vale is not None:
+        raise OperationsError("no se requiere vale cuando el cuadre está completo")
 
     closing = ShiftClosing(
         shift_id=shift.id,
         expected_amount=expected,
         delivered_amount=payload.delivered_amount,
-        difference=payload.difference,
+        difference=actual_difference,
         total_bases=total_bases,
         total_awards=total_awards,
         time_label=time_now_label(),
@@ -514,11 +622,11 @@ def close_shift(db: Session, actor: User, payload: CloseShiftRequest) -> dict[st
     if payload.vale is not None:
         vale = Vale(
             closing_id=closing.id,
-            vale_type=payload.vale.type,
-            value=payload.vale.value,
+            vale_type="FALTANTE" if actual_difference > 0 else "SOBRANTE",
+            value=abs(actual_difference),
             observations=payload.vale.observations,
             signature=payload.vale.signature,
-            closing_signature=payload.vale.closingSignature,
+            closing_signature=closing_signature,
             date_label=payload.vale.date or date.today().isoformat(),
             time_label=payload.vale.time or time_now_label(),
         )
@@ -535,8 +643,9 @@ def close_shift(db: Session, actor: User, payload: CloseShiftRequest) -> dict[st
         payload={
             "expected": expected,
             "delivered": payload.delivered_amount,
-            "difference": payload.difference,
+            "difference": actual_difference,
             "has_vale": payload.vale is not None,
+            "closing_signature": closing_signature,
         },
     )
     db.commit()
@@ -576,11 +685,16 @@ def close_shift(db: Session, actor: User, payload: CloseShiftRequest) -> dict[st
     }
 
 
-def upsert_machine_reading(db: Session, actor: User, payload: MachineReadingRequest) -> dict[str, Any]:
+def upsert_machine_reading(
+    db: Session, actor: User, payload: MachineReadingRequest
+) -> dict[str, Any]:
     day = get_or_create_business_day(db, actor)
     reading = (
         db.query(MachineReading)
-        .filter(MachineReading.business_day_id == day.id, MachineReading.machine_no == payload.machine_number)
+        .filter(
+            MachineReading.business_day_id == day.id,
+            MachineReading.machine_no == payload.machine_number,
+        )
         .first()
     )
     if reading is None:
@@ -605,7 +719,9 @@ def upsert_machine_reading(db: Session, actor: User, payload: MachineReadingRequ
         reading.updated_at = datetime.utcnow()
         action = "machine.update"
 
-    _audit(db, actor=actor, action=action, entity="machine_reading", entity_id=reading.id)
+    _audit(
+        db, actor=actor, action=action, entity="machine_reading", entity_id=reading.id
+    )
     db.commit()
     return get_my_promoter_state(db, actor)
 
@@ -631,7 +747,9 @@ def list_turnos(db: Session) -> list[dict[str, Any]]:
                 "id": c.id,
                 "user": shift.display_name,
                 "role": shift.role,
-                "date": shift.business_day.day_date.isoformat() if shift.business_day else "",
+                "date": shift.business_day.day_date.isoformat()
+                if shift.business_day
+                else "",
                 "start": shift.started_at.strftime("%H:%M") if shift.started_at else "",
                 "end": c.time_label,
                 "diff": c.difference,
@@ -640,11 +758,74 @@ def list_turnos(db: Session) -> list[dict[str, Any]]:
                 "expectedReturn": c.expected_amount,
                 "deliveredAmount": c.delivered_amount,
                 "bases": [
-                    {"id": b.id, "amount": b.amount, "time": b.time_label, "accepted": bool(b.accepted)}
+                    {
+                        "id": b.id,
+                        "amount": b.amount,
+                        "time": b.time_label,
+                        "accepted": bool(b.accepted),
+                    }
                     for b in shift.bases
                 ],
                 "awards": [
-                    {"id": a.id, "time": a.time_label, "machine": a.machine_no, "amount": a.amount}
+                    {
+                        "id": a.id,
+                        "time": a.time_label,
+                        "machine": a.machine_no,
+                        "amount": a.amount,
+                    }
+                    for a in shift.awards
+                ],
+                "vale": _serialize_vale(c.vale),
+            }
+        )
+    return result
+
+
+def list_turnos_for_day(db: Session, business_day_id: int) -> list[dict[str, Any]]:
+    """Igual que list_turnos pero filtrado por business_day_id."""
+    closings = (
+        db.query(ShiftClosing)
+        .options(
+            joinedload(ShiftClosing.shift).joinedload(Shift.user),
+            joinedload(ShiftClosing.shift).joinedload(Shift.business_day),
+            joinedload(ShiftClosing.shift).joinedload(Shift.bases),
+            joinedload(ShiftClosing.shift).joinedload(Shift.awards),
+            joinedload(ShiftClosing.vale),
+        )
+        .join(Shift, Shift.id == ShiftClosing.shift_id)
+        .filter(Shift.business_day_id == business_day_id)
+        .order_by(ShiftClosing.id.asc())
+        .all()
+    )
+    result = []
+    for c in closings:
+        shift = c.shift
+        result.append(
+            {
+                "id": c.id,
+                "user": shift.display_name,
+                "role": shift.role,
+                "date": shift.business_day.day_date.isoformat()
+                if shift.business_day
+                else "",
+                "start": shift.started_at.strftime("%H:%M") if shift.started_at else "",
+                "end": c.time_label,
+                "diff": c.difference,
+                "totalBases": c.total_bases,
+                "totalAwards": c.total_awards,
+                "expectedReturn": c.expected_amount,
+                "deliveredAmount": c.delivered_amount,
+                "bases": [
+                    {"id": b.id, "amount": b.amount, "time": b.time_label}
+                    for b in shift.bases
+                ],
+                "awards": [
+                    {
+                        "id": a.id,
+                        "time": a.time_label,
+                        "machine": a.machine_no,
+                        "amount": a.amount,
+                    }
                     for a in shift.awards
                 ],
                 "vale": _serialize_vale(c.vale),
@@ -685,7 +866,12 @@ def add_sale(db: Session, actor: User, payload: SaleRequest) -> dict[str, Any]:
 def list_sales(db: Session, actor: User) -> list[dict[str, Any]]:
     day = get_or_create_business_day(db, actor)
     db.commit()
-    sales = db.query(Sale).filter(Sale.business_day_id == day.id).order_by(Sale.id.asc()).all()
+    sales = (
+        db.query(Sale)
+        .filter(Sale.business_day_id == day.id)
+        .order_by(Sale.id.asc())
+        .all()
+    )
     return [_serialize_sale(s) for s in sales]
 
 
@@ -710,16 +896,28 @@ def list_inventory(db: Session) -> list[dict[str, Any]]:
             ("Agua", "Bebidas", 80, 30),
         ]
         for product, category, initial, final in defaults:
-            db.add(InventoryItem(product=product, category=category, initial=initial, final=final))
+            db.add(
+                InventoryItem(
+                    product=product, category=category, initial=initial, final=final
+                )
+            )
         db.commit()
         items = db.query(InventoryItem).order_by(InventoryItem.id.asc()).all()
     return [
-        {"id": i.id, "product": i.product, "category": i.category, "initial": i.initial, "final": i.final}
+        {
+            "id": i.id,
+            "product": i.product,
+            "category": i.category,
+            "initial": i.initial,
+            "final": i.final,
+        }
         for i in items
     ]
 
 
-def upsert_inventory_item(db: Session, actor: User, payload: InventoryItemRequest, item_id: int | None = None) -> dict:
+def upsert_inventory_item(
+    db: Session, actor: User, payload: InventoryItemRequest, item_id: int | None = None
+) -> dict:
     if item_id:
         item = db.query(InventoryItem).filter(InventoryItem.id == item_id).first()
         if item is None:
@@ -737,9 +935,21 @@ def upsert_inventory_item(db: Session, actor: User, payload: InventoryItemReques
         )
         db.add(item)
         db.flush()
-    _audit(db, actor=actor, action="inventory.upsert", entity="inventory_item", entity_id=item.id)
+    _audit(
+        db,
+        actor=actor,
+        action="inventory.upsert",
+        entity="inventory_item",
+        entity_id=item.id,
+    )
     db.commit()
-    return {"id": item.id, "product": item.product, "category": item.category, "initial": item.initial, "final": item.final}
+    return {
+        "id": item.id,
+        "product": item.product,
+        "category": item.category,
+        "initial": item.initial,
+        "final": item.final,
+    }
 
 
 def get_kitchen(db: Session, actor: User) -> dict[str, Any]:
@@ -756,7 +966,9 @@ def get_kitchen(db: Session, actor: User) -> dict[str, Any]:
     }
 
 
-def save_kitchen(db: Session, actor: User, payload: KitchenSaveRequest) -> dict[str, Any]:
+def save_kitchen(
+    db: Session, actor: User, payload: KitchenSaveRequest
+) -> dict[str, Any]:
     day = get_or_create_business_day(db, actor)
     row = db.query(KitchenCount).filter(KitchenCount.business_day_id == day.id).first()
     if row is None:
@@ -772,7 +984,9 @@ def save_kitchen(db: Session, actor: User, payload: KitchenSaveRequest) -> dict[
         row.congelador = payload.congelador
         row.updated_by = actor.username
         row.updated_at = datetime.utcnow()
-    _audit(db, actor=actor, action="kitchen.save", entity="kitchen_count", entity_id=day.id)
+    _audit(
+        db, actor=actor, action="kitchen.save", entity="kitchen_count", entity_id=day.id
+    )
     db.commit()
     return get_kitchen(db, actor)
 
@@ -790,7 +1004,12 @@ def get_door_state(db: Session, actor: User) -> dict[str, Any]:
     return {
         "currentCount": count,
         "logs": [
-            {"id": l.id, "time": l.time_label, "action": l.action, "currentCount": l.current_count}
+            {
+                "id": l.id,
+                "time": l.time_label,
+                "action": l.action,
+                "currentCount": l.current_count,
+            }
             for l in logs
         ],
     }
@@ -815,9 +1034,55 @@ def door_action(db: Session, actor: User, payload: DoorActionRequest) -> dict[st
     )
     db.add(log)
     db.flush()
-    _audit(db, actor=actor, action="door.action", entity="doorkeeper_log", entity_id=log.id)
+    _audit(
+        db, actor=actor, action="door.action", entity="doorkeeper_log", entity_id=log.id
+    )
     db.commit()
     return get_door_state(db, actor)
+
+
+def list_machine_readings_today(db: Session) -> list[dict[str, Any]]:
+    """Retorna los contadores de máquinas registrados hoy (solo lectura, sin crear día)."""
+    today = date.today()
+    day = db.query(BusinessDay).filter(BusinessDay.day_date == today).first()
+    if not day:
+        return []
+    readings = (
+        db.query(MachineReading)
+        .filter(MachineReading.business_day_id == day.id)
+        .order_by(MachineReading.machine_no)
+        .all()
+    )
+    return [
+        {
+            "id": r.id,
+            "machineNumber": r.machine_no,
+            "totalIn": r.total_in,
+            "totalOut": r.total_out,
+            "observation": r.observation or "",
+            "time": r.time_label,
+        }
+        for r in readings
+    ]
+
+
+def get_admin_monitor(db: Session) -> dict[str, Any]:
+    """Estado de caja del día para el administrador (sin crear turno ni día)."""
+    today = date.today()
+    day = db.query(BusinessDay).filter(BusinessDay.day_date == today).first()
+    if not day:
+        return {
+            "businessDayId": None,
+            "date": today.isoformat(),
+            "cashBalance": 0,
+            "promoters": [],
+        }
+    return {
+        "businessDayId": day.id,
+        "date": day.day_date.isoformat(),
+        "cashBalance": get_cash_balance(db, day),
+        "promoters": list_promoter_shifts(db, day),
+    }
 
 
 def list_audit_events(db: Session, limit: int = 100) -> list[dict[str, Any]]:

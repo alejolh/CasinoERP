@@ -11,7 +11,11 @@ interface Award {
 
 interface RegisterAwardModalProps {
   onClose: () => void;
-  onRegister: (machine: number, amount: number, time: string) => void;
+  onRegister: (
+    machine: number,
+    amount: number,
+    time: string,
+  ) => Promise<boolean>;
   editingAward?: Award | null;
 }
 
@@ -21,6 +25,8 @@ export default function RegisterAwardModal({ onClose, onRegister, editingAward }
   const [useManualTime, setUseManualTime] = useState(false);
   const [manualTime, setManualTime] = useState('');
   const [currentTime, setCurrentTime] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     // Si estamos editando, llenar los campos
@@ -42,30 +48,39 @@ export default function RegisterAwardModal({ onClose, onRegister, editingAward }
     return () => clearInterval(interval);
   }, []);
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (machine && amount && parseInt(amount) > 0) {
       const finalTime = useManualTime ? manualTime : currentTime;
-      onRegister(parseInt(machine), parseInt(amount), finalTime);
-      onClose();
+      setIsSubmitting(true);
+      setError(null);
+      try {
+        const saved = await onRegister(parseInt(machine), parseInt(amount), finalTime);
+        if (saved) onClose();
+        else setError("No se guardó el premio. Revisa la conexión e inténtalo otra vez.");
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "No se pudo guardar el premio");
+      } finally {
+        setIsSubmitting(false);
+      }
     }
   };
 
   const canSubmit = machine && amount && parseInt(amount) > 0 && (useManualTime ? manualTime : true);
 
   return (
-    <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-6 overflow-y-auto">
-      <div className="relative w-full max-w-lg my-8 bg-gradient-to-br from-black/90 via-purple-950/40 to-black/90 border border-purple-400/30 rounded-2xl shadow-2xl">
+    <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-2 sm:p-6 overflow-y-auto">
+      <div className="relative w-full max-w-lg max-h-[calc(100dvh-16px)] overflow-y-auto bg-gradient-to-br from-black/90 via-purple-950/40 to-black/90 border border-purple-400/30 rounded-2xl shadow-2xl">
         <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-purple-400/40 to-transparent" />
 
         {/* Header */}
-        <div className="p-6 border-b border-purple-400/20">
+        <div className="p-4 sm:p-6 border-b border-purple-400/20">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
               <div className="w-12 h-12 bg-purple-600/20 rounded-xl flex items-center justify-center border border-purple-400/30">
                 <Award className="w-6 h-6 text-purple-400" />
               </div>
               <div>
-                <h2 className="text-2xl text-purple-100 tracking-wide">
+                <h2 className="text-lg sm:text-2xl text-purple-100 tracking-wide">
                   {editingAward ? 'Editar Premio Pagado' : 'Registrar Premio Pagado'}
                 </h2>
                 <p className="text-purple-300/50 text-sm">
@@ -83,7 +98,7 @@ export default function RegisterAwardModal({ onClose, onRegister, editingAward }
         </div>
 
         {/* Content */}
-        <div className="p-6 space-y-6">
+        <div className="p-4 sm:p-6 space-y-4 sm:space-y-6">
           {/* Instrucciones */}
           <div className="bg-gradient-to-r from-blue-600/10 to-blue-700/10 p-4 rounded-lg border border-blue-400/30">
             <p className="text-blue-300 text-sm">
@@ -92,7 +107,7 @@ export default function RegisterAwardModal({ onClose, onRegister, editingAward }
           </div>
 
           {/* Hora del premio */}
-          <div className="bg-black/40 p-5 rounded-lg border border-purple-400/20">
+          <div className="bg-black/40 p-3 sm:p-5 rounded-lg border border-purple-400/20">
             <label className="block text-purple-300/80 text-sm mb-3">🕐 Hora del Premio</label>
 
             <div className="flex items-center gap-3 mb-3">
@@ -137,25 +152,28 @@ export default function RegisterAwardModal({ onClose, onRegister, editingAward }
           </div>
 
           {/* Número de máquina */}
-          <div className="bg-black/40 p-5 rounded-lg border border-purple-400/20">
+          <div className="bg-black/40 p-3 sm:p-5 rounded-lg border border-purple-400/20">
             <label className="block text-purple-300/80 text-sm mb-3">🎰 Número de Máquina</label>
             <input
               type="number"
               min="1"
+              inputMode="numeric"
               value={machine}
               onChange={(e) => setMachine(e.target.value)}
               placeholder="Ejemplo: 12"
+              autoFocus
               className="w-full px-4 py-3 bg-black/60 border border-purple-400/30 rounded-lg text-white text-lg placeholder:text-gray-600 focus:outline-none focus:border-purple-400/60 transition-all"
             />
           </div>
 
           {/* Valor del premio */}
-          <div className="bg-black/40 p-5 rounded-lg border border-purple-400/20">
+          <div className="bg-black/40 p-3 sm:p-5 rounded-lg border border-purple-400/20">
             <label className="block text-purple-300/80 text-sm mb-3">💰 Valor del Premio en Pesos</label>
             <input
               type="number"
               min="0"
               step="1000"
+              inputMode="numeric"
               value={amount}
               onChange={(e) => {
                 const value = e.target.value;
@@ -196,10 +214,15 @@ export default function RegisterAwardModal({ onClose, onRegister, editingAward }
               </div>
             </div>
           )}
+          {error && (
+            <p role="alert" className="rounded-lg bg-red-900/40 p-3 text-sm text-red-200">
+              {error}
+            </p>
+          )}
         </div>
 
         {/* Footer */}
-        <div className="p-6 border-t border-purple-400/20 flex gap-3">
+        <div className="p-4 sm:p-6 border-t border-purple-400/20 flex flex-col-reverse gap-3 sm:flex-row">
           <button
             onClick={onClose}
             className="flex-1 px-4 py-3 bg-black/60 hover:bg-black/80 border border-purple-400/20 hover:border-purple-400/40 text-purple-200 rounded-lg transition-all"
@@ -208,11 +231,15 @@ export default function RegisterAwardModal({ onClose, onRegister, editingAward }
           </button>
           <button
             onClick={handleSubmit}
-            disabled={!canSubmit}
+            disabled={!canSubmit || isSubmitting}
             className="flex-1 px-4 py-3 bg-gradient-to-r from-purple-600/80 to-purple-700/80 hover:from-purple-600 hover:to-purple-700 disabled:from-gray-600/40 disabled:to-gray-700/40 disabled:cursor-not-allowed text-white rounded-lg shadow-lg transition-all flex items-center justify-center gap-2"
           >
             <CheckCircle className="w-5 h-5" />
-            {editingAward ? 'Guardar Cambios' : 'Registrar Premio'}
+            {isSubmitting
+              ? "Guardando..."
+              : editingAward
+                ? "Guardar Cambios"
+                : "Registrar Premio"}
           </button>
         </div>
 

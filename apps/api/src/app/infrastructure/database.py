@@ -1,10 +1,9 @@
 from collections.abc import Generator
 from pathlib import Path
 
+from app.core.config import settings
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, declarative_base, sessionmaker
-
-from app.core.config import settings
 
 Base = declarative_base()
 engine = None
@@ -18,6 +17,11 @@ def _sqlite_url_for_tests() -> str:
     return f"sqlite:///{db_path.as_posix()}"
 
 
+def _sqlite_url_for_dev() -> str:
+    db_path = Path(__file__).resolve().parents[3] / ".dev.db"
+    return f"sqlite:///{db_path.as_posix()}"
+
+
 def _build_engine():
     if settings.is_test:
         return create_engine(
@@ -27,15 +31,29 @@ def _build_engine():
         )
 
     url = settings.postgres_url.strip()
+
+    # ── Modo SQLite para desarrollo local sin Docker ──────────────────────────
+    # Activa con: POSTGRES_URL=sqlite en .env  (o cualquier valor que empiece con sqlite://)
+    if url == "sqlite" or url.startswith("sqlite://"):
+        sqlite_url = _sqlite_url_for_dev() if url == "sqlite" else url
+        print(f"[DB] Modo SQLite (sin Docker): {sqlite_url}")
+        return create_engine(
+            sqlite_url,
+            future=True,
+            connect_args={"check_same_thread": False},
+        )
+    # ─────────────────────────────────────────────────────────────────────────
+
     # Neon / algunos hosts entregan postgres:// — SQLAlchemy 2 espera postgresql://
     if url.startswith("postgres://"):
         url = "postgresql://" + url[len("postgres://") :]
 
     if not url.startswith("postgresql"):
         raise RuntimeError(
-            "POSTGRES_URL debe apuntar a PostgreSQL "
-            "(local Docker, Neon o Supabase). "
-            "Ej local: postgresql://postgres:postgres@localhost:5432/casino_erp"
+            "POSTGRES_URL debe apuntar a PostgreSQL o a SQLite.\n"
+            "  → Para correr SIN Docker agrega al .env: POSTGRES_URL=sqlite\n"
+            "  → Para Docker local:  POSTGRES_URL=postgresql://postgres:postgres@localhost:5432/casino_erp\n"
+            "  → Para Neon (nube):   POSTGRES_URL=postgresql://user:pass@host/db?sslmode=require"
         )
 
     try:
@@ -48,10 +66,14 @@ def _build_engine():
 
     # Neon y la mayoría de Postgres cloud exigen SSL
     connect_args = {}
-    if "sslmode=" not in url and ("neon.tech" in url or "supabase" in url or settings.environment == "production"):
+    if "sslmode=" not in url and (
+        "neon.tech" in url or "supabase" in url or settings.environment == "production"
+    ):
         connect_args["sslmode"] = "require"
 
-    return create_engine(url, future=True, pool_pre_ping=True, connect_args=connect_args)
+    return create_engine(
+        url, future=True, pool_pre_ping=True, connect_args=connect_args
+    )
 
 
 def _seed_users(db: Session) -> None:
@@ -80,11 +102,13 @@ def init_db() -> None:
         return
 
     engine = _build_engine()
-    SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, future=True)
+    SessionLocal = sessionmaker(
+        bind=engine, autoflush=False, autocommit=False, future=True
+    )
 
     # Import models so metadata is registered
-    from app.domains.users import models as _users  # noqa: F401
     from app.domains.operations import models as _ops  # noqa: F401
+    from app.domains.users import models as _users  # noqa: F401
 
     Base.metadata.create_all(bind=engine)
 

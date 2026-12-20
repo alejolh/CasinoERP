@@ -1,4 +1,4 @@
-import { apiRequest } from './api';
+import { apiRequest } from "./api";
 
 export interface Base {
   id: number;
@@ -27,7 +27,7 @@ export interface MachineCounter {
 }
 
 export interface Vale {
-  type: 'FALTANTE' | 'SOBRANTE';
+  type: "FALTANTE" | "SOBRANTE";
   value: number;
   observations: string;
   signature: string;
@@ -79,7 +79,7 @@ export interface Usuario {
   username: string;
   password?: string;
   role: string;
-  status: 'active' | 'inactive';
+  status: "active" | "inactive";
 }
 
 export interface InventoryItem {
@@ -100,7 +100,7 @@ export interface KitchenCount {
 export interface DoorkeeperLog {
   id: number;
   time: string;
-  action: 'IN' | 'OUT';
+  action: "IN" | "OUT";
   currentCount: number;
 }
 
@@ -128,19 +128,23 @@ export interface PromoterState {
 }
 
 export async function fetchCashierState(): Promise<CashierState> {
-  return apiRequest<CashierState>('/api/v1/cashier/state');
+  return apiRequest<CashierState>("/api/v1/cashier/state");
 }
 
 export async function createPromoter(name: string): Promise<Promoter> {
-  return apiRequest<Promoter>('/api/v1/cashier/promoters', {
-    method: 'POST',
+  return apiRequest<Promoter>("/api/v1/cashier/promoters", {
+    method: "POST",
     body: JSON.stringify({ name }),
   });
 }
 
-export async function deliverBase(promoterShiftId: number, amount: number, signature: string): Promise<CashierState> {
-  return apiRequest<CashierState>('/api/v1/cashier/deliver-base', {
-    method: 'POST',
+export async function deliverBase(
+  promoterShiftId: number,
+  amount: number,
+  signature: string,
+): Promise<CashierState> {
+  return apiRequest<CashierState>("/api/v1/cashier/deliver-base", {
+    method: "POST",
     body: JSON.stringify({
       promoter_shift_id: promoterShiftId,
       amount,
@@ -149,16 +153,22 @@ export async function deliverBase(promoterShiftId: number, amount: number, signa
   });
 }
 
-export async function registerBonus(amount: number, description: string): Promise<CashierState> {
-  return apiRequest<CashierState>('/api/v1/cashier/bonuses', {
-    method: 'POST',
+export async function registerBonus(
+  amount: number,
+  description: string,
+): Promise<CashierState> {
+  return apiRequest<CashierState>("/api/v1/cashier/bonuses", {
+    method: "POST",
     body: JSON.stringify({ amount, description }),
   });
 }
 
-export async function renamePromoter(shiftId: number, name: string): Promise<CashierState> {
+export async function renamePromoter(
+  shiftId: number,
+  name: string,
+): Promise<CashierState> {
   return apiRequest<CashierState>(`/api/v1/cashier/promoters/${shiftId}`, {
-    method: 'PATCH',
+    method: "PATCH",
     body: JSON.stringify({ name }),
   });
 }
@@ -169,51 +179,76 @@ export async function addAwardToPromoter(
   amount: number,
   time?: string,
 ): Promise<CashierState> {
-  return apiRequest<CashierState>(`/api/v1/cashier/promoters/${shiftId}/awards`, {
-    method: 'POST',
-    body: JSON.stringify({ machine, amount, time }),
-  });
+  return apiRequest<CashierState>(
+    `/api/v1/cashier/promoters/${shiftId}/awards`,
+    {
+      method: "POST",
+      body: JSON.stringify({ machine, amount, time }),
+    },
+  );
 }
 
 export async function fetchSales(): Promise<Sale[]> {
-  return apiRequest<Sale[]>('/api/v1/cashier/sales');
+  return apiRequest<Sale[]>("/api/v1/cashier/sales");
 }
 
-export async function createSale(product: string, quantity: number, unitPrice: number) {
-  return apiRequest<{ sale: Sale; cashBalance: number }>('/api/v1/cashier/sales', {
-    method: 'POST',
-    body: JSON.stringify({ product, quantity, unit_price: unitPrice }),
-  });
+export async function createSale(
+  product: string,
+  quantity: number,
+  unitPrice: number,
+) {
+  return apiRequest<{ sale: Sale; cashBalance: number }>(
+    "/api/v1/cashier/sales",
+    {
+      method: "POST",
+      body: JSON.stringify({ product, quantity, unit_price: unitPrice }),
+    },
+  );
 }
 
 export async function fetchTurnos(): Promise<TurnoDetail[]> {
-  return apiRequest<TurnoDetail[]>('/api/v1/cashier/turnos');
+  return apiRequest<TurnoDetail[]>("/api/v1/cashier/turnos");
 }
 
 export async function fetchPromoterState(): Promise<PromoterState> {
-  return apiRequest<PromoterState>('/api/v1/promoters/state');
+  return apiRequest<PromoterState>("/api/v1/promoters/state");
 }
 
-export async function registerPromoterAward(machine: number, amount: number, time: string, awardId?: number) {
-  return apiRequest<PromoterState>('/api/v1/promoters/awards', {
-    method: 'POST',
+export async function registerPromoterAward(
+  machine: number,
+  amount: number,
+  time: string,
+  awardId?: number,
+) {
+  return apiRequest<PromoterState>("/api/v1/promoters/awards", {
+    method: "POST",
     body: JSON.stringify({ machine, amount, time, award_id: awardId ?? null }),
   });
 }
 
-export async function registerPromoterBase(amount: number, time: string, baseId?: number) {
-  return apiRequest<PromoterState>('/api/v1/promoters/bases', {
-    method: 'POST',
+export async function registerPromoterBase(
+  amount: number,
+  time: string,
+  baseId?: number,
+) {
+  return apiRequest<PromoterState>("/api/v1/promoters/bases", {
+    method: "POST",
     body: JSON.stringify({ amount, time, base_id: baseId ?? null }),
   });
 }
 
-export async function closePromoterShift(deliveredAmount: number, difference: number, vale?: Vale) {
-  return apiRequest<PromoterState>('/api/v1/promoters/close', {
-    method: 'POST',
+export async function closePromoterShift(
+  deliveredAmount: number,
+  difference: number,
+  vale?: Vale,
+  closingSignature = "",
+) {
+  return apiRequest<PromoterState>("/api/v1/promoters/close", {
+    method: "POST",
     body: JSON.stringify({
       delivered_amount: deliveredAmount,
       difference,
+      closing_signature: closingSignature,
       vale: vale
         ? {
             type: vale.type,
@@ -235,8 +270,8 @@ export async function saveMachineReading(
   totalOut: number,
   observation: string,
 ) {
-  return apiRequest<PromoterState>('/api/v1/promoters/machine-readings', {
-    method: 'POST',
+  return apiRequest<PromoterState>("/api/v1/promoters/machine-readings", {
+    method: "POST",
     body: JSON.stringify({
       machine_number: machineNumber,
       total_in: totalIn,
@@ -247,13 +282,15 @@ export async function saveMachineReading(
 }
 
 export async function fetchInventory(): Promise<InventoryItem[]> {
-  return apiRequest<InventoryItem[]>('/api/v1/inventory/items');
+  return apiRequest<InventoryItem[]>("/api/v1/inventory/items");
 }
 
-export async function saveInventoryItem(item: InventoryItem): Promise<InventoryItem> {
+export async function saveInventoryItem(
+  item: InventoryItem,
+): Promise<InventoryItem> {
   if (item.id && item.id > 0) {
     return apiRequest<InventoryItem>(`/api/v1/inventory/items/${item.id}`, {
-      method: 'PUT',
+      method: "PUT",
       body: JSON.stringify({
         product: item.product,
         category: item.category,
@@ -262,8 +299,8 @@ export async function saveInventoryItem(item: InventoryItem): Promise<InventoryI
       }),
     });
   }
-  return apiRequest<InventoryItem>('/api/v1/inventory/items', {
-    method: 'POST',
+  return apiRequest<InventoryItem>("/api/v1/inventory/items", {
+    method: "POST",
     body: JSON.stringify({
       product: item.product,
       category: item.category,
@@ -274,34 +311,74 @@ export async function saveInventoryItem(item: InventoryItem): Promise<InventoryI
 }
 
 export async function fetchKitchen(): Promise<KitchenCount> {
-  return apiRequest<KitchenCount>('/api/v1/kitchen/state');
+  return apiRequest<KitchenCount>("/api/v1/kitchen/state");
 }
 
 export async function saveKitchen(
-  nevera: KitchenCount['nevera'],
-  congelador: KitchenCount['congelador'],
+  nevera: KitchenCount["nevera"],
+  congelador: KitchenCount["congelador"],
 ): Promise<KitchenCount> {
-  return apiRequest<KitchenCount>('/api/v1/kitchen/state', {
-    method: 'POST',
+  return apiRequest<KitchenCount>("/api/v1/kitchen/state", {
+    method: "POST",
     body: JSON.stringify({ nevera, congelador }),
   });
 }
 
-export async function fetchDoorState(): Promise<{ currentCount: number; logs: DoorkeeperLog[] }> {
-  return apiRequest('/api/v1/door/state');
+export async function fetchDoorState(): Promise<{
+  currentCount: number;
+  logs: DoorkeeperLog[];
+}> {
+  return apiRequest("/api/v1/door/state");
 }
 
-export async function doorAction(action: 'IN' | 'OUT') {
-  return apiRequest<{ currentCount: number; logs: DoorkeeperLog[] }>('/api/v1/door/action', {
-    method: 'POST',
-    body: JSON.stringify({ action }),
-  });
+export async function doorAction(action: "IN" | "OUT") {
+  return apiRequest<{ currentCount: number; logs: DoorkeeperLog[] }>(
+    "/api/v1/door/action",
+    {
+      method: "POST",
+      body: JSON.stringify({ action }),
+    },
+  );
 }
 
 export async function fetchUsers(): Promise<Usuario[]> {
-  return apiRequest<Usuario[]>('/api/v1/users/');
+  return apiRequest<Usuario[]>("/api/v1/users/");
+}
+
+export async function createUser(
+  user: Omit<Usuario, "id" | "status"> & { password: string },
+): Promise<Usuario> {
+  return apiRequest<Usuario>("/api/v1/users/", {
+    method: "POST",
+    body: JSON.stringify(user),
+  });
+}
+
+export async function setUserStatus(
+  userId: number,
+  status: Usuario["status"],
+): Promise<{ id: number; username: string; status: Usuario["status"]; message: string }> {
+  return apiRequest(`/api/v1/users/${userId}/status`, {
+    method: "PATCH",
+    body: JSON.stringify({ status }),
+  });
+}
+
+export async function fetchMachineReadings(): Promise<MachineCounter[]> {
+  return apiRequest<MachineCounter[]>("/api/v1/promoters/machine-readings");
+}
+
+export interface AdminMonitorState {
+  businessDayId: number | null;
+  date: string;
+  cashBalance: number;
+  promoters: Promoter[];
+}
+
+export async function fetchAdminMonitor(): Promise<AdminMonitorState> {
+  return apiRequest<AdminMonitorState>("/api/v1/cashier/monitor");
 }
 
 export async function fetchAuditEvents() {
-  return apiRequest('/api/v1/audit/events');
+  return apiRequest("/api/v1/audit/events");
 }

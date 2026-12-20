@@ -11,7 +11,7 @@ interface Base {
 
 interface AddBaseModalProps {
   onClose: () => void;
-  onAdd: (amount: number, time: string) => void;
+  onAdd: (amount: number, time: string) => Promise<boolean>;
   editingBase?: Base | null;
 }
 
@@ -20,6 +20,8 @@ export default function AddBaseModal({ onClose, onAdd, editingBase }: AddBaseMod
   const [useManualTime, setUseManualTime] = useState(false);
   const [manualTime, setManualTime] = useState('');
   const [currentTime, setCurrentTime] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     // Si estamos editando, llenar los campos
@@ -40,30 +42,39 @@ export default function AddBaseModal({ onClose, onAdd, editingBase }: AddBaseMod
     return () => clearInterval(interval);
   }, []);
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (amount && parseInt(amount) > 0) {
       const finalTime = useManualTime ? manualTime : currentTime;
-      onAdd(parseInt(amount), finalTime);
-      onClose();
+      setIsSubmitting(true);
+      setError(null);
+      try {
+        const saved = await onAdd(parseInt(amount), finalTime);
+        if (saved) onClose();
+        else setError("No se guardó la base. Revisa la conexión e inténtalo otra vez.");
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "No se pudo guardar la base");
+      } finally {
+        setIsSubmitting(false);
+      }
     }
   };
 
   const canSubmit = amount && parseInt(amount) > 0 && (useManualTime ? manualTime : true);
 
   return (
-    <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-6 overflow-y-auto">
-      <div className="relative w-full max-w-lg my-8 bg-gradient-to-br from-black/90 via-emerald-950/40 to-black/90 border border-emerald-400/30 rounded-2xl shadow-2xl">
+    <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-2 sm:p-6 overflow-y-auto">
+      <div className="relative w-full max-w-lg max-h-[calc(100dvh-16px)] overflow-y-auto bg-gradient-to-br from-black/90 via-emerald-950/40 to-black/90 border border-emerald-400/30 rounded-2xl shadow-2xl">
         <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-emerald-400/40 to-transparent" />
 
         {/* Header */}
-        <div className="p-6 border-b border-emerald-400/20">
+        <div className="p-4 sm:p-6 border-b border-emerald-400/20">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
               <div className="w-12 h-12 bg-emerald-600/20 rounded-xl flex items-center justify-center border border-emerald-400/30">
                 <TrendingUp className="w-6 h-6 text-emerald-400" />
               </div>
               <div>
-                <h2 className="text-2xl text-emerald-100 tracking-wide">
+                <h2 className="text-lg sm:text-2xl text-emerald-100 tracking-wide">
                   {editingBase ? 'Editar Base Recibida' : 'Añadir Base Recibida'}
                 </h2>
                 <p className="text-emerald-300/50 text-sm">
@@ -81,7 +92,7 @@ export default function AddBaseModal({ onClose, onAdd, editingBase }: AddBaseMod
         </div>
 
         {/* Content */}
-        <div className="p-6 space-y-6">
+        <div className="p-4 sm:p-6 space-y-4 sm:space-y-6">
           {/* Instrucciones */}
           <div className="bg-gradient-to-r from-blue-600/10 to-blue-700/10 p-4 rounded-lg border border-blue-400/30">
             <p className="text-blue-300 text-sm">
@@ -90,7 +101,7 @@ export default function AddBaseModal({ onClose, onAdd, editingBase }: AddBaseMod
           </div>
 
           {/* Hora */}
-          <div className="bg-black/40 p-5 rounded-lg border border-emerald-400/20">
+          <div className="bg-black/40 p-3 sm:p-5 rounded-lg border border-emerald-400/20">
             <label className="block text-emerald-300/80 text-sm mb-3">🕐 Hora en que recibiste el dinero</label>
 
             <div className="flex items-center gap-3 mb-3">
@@ -135,12 +146,13 @@ export default function AddBaseModal({ onClose, onAdd, editingBase }: AddBaseMod
           </div>
 
           {/* Valor de la base */}
-          <div className="bg-black/40 p-5 rounded-lg border border-emerald-400/20">
+          <div className="bg-black/40 p-3 sm:p-5 rounded-lg border border-emerald-400/20">
             <label className="block text-emerald-300/80 text-sm mb-3">💰 Dinero Recibido en Pesos</label>
             <input
               type="number"
               min="0"
               step="10000"
+              inputMode="numeric"
               value={amount}
               onChange={(e) => {
                 const value = e.target.value;
@@ -182,10 +194,15 @@ export default function AddBaseModal({ onClose, onAdd, editingBase }: AddBaseMod
               </div>
             </div>
           )}
+          {error && (
+            <p role="alert" className="rounded-lg bg-red-900/40 p-3 text-sm text-red-200">
+              {error}
+            </p>
+          )}
         </div>
 
         {/* Footer */}
-        <div className="p-6 border-t border-emerald-400/20 flex gap-3">
+        <div className="p-4 sm:p-6 border-t border-emerald-400/20 flex flex-col-reverse gap-3 sm:flex-row">
           <button
             onClick={onClose}
             className="flex-1 px-4 py-3 bg-black/60 hover:bg-black/80 border border-emerald-400/20 hover:border-emerald-400/40 text-emerald-200 rounded-lg transition-all"
@@ -194,11 +211,15 @@ export default function AddBaseModal({ onClose, onAdd, editingBase }: AddBaseMod
           </button>
           <button
             onClick={handleSubmit}
-            disabled={!canSubmit}
+            disabled={!canSubmit || isSubmitting}
             className="flex-1 px-4 py-3 bg-gradient-to-r from-emerald-600/80 to-emerald-700/80 hover:from-emerald-600 hover:to-emerald-700 disabled:from-gray-600/40 disabled:to-gray-700/40 disabled:cursor-not-allowed text-white rounded-lg shadow-lg transition-all flex items-center justify-center gap-2"
           >
             <CheckCircle className="w-5 h-5" />
-            {editingBase ? 'Guardar Cambios' : 'Añadir Base'}
+            {isSubmitting
+              ? "Guardando..."
+              : editingBase
+                ? "Guardar Cambios"
+                : "Añadir Base"}
           </button>
         </div>
 

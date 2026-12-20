@@ -40,6 +40,8 @@ class RegisterResponse(BaseModel):
     email: str
     role: str
     name: str | None = None
+    status: str | None = None
+    message: str | None = None
 
 
 class UserResponse(BaseModel):

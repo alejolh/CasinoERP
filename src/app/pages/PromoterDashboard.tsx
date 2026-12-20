@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { useNavigate } from "react-router";
 import {
   Wallet,
-  Award,
+  Award as AwardIcon,
   Calculator,
   LogOut,
   Clock,
@@ -141,7 +141,7 @@ export default function PromoterDashboard() {
     machine: number,
     amount: number,
     time: string,
-  ) => {
+  ): Promise<boolean> => {
     try {
       setApiError(null);
       const state = await registerPromoterAward(
@@ -152,23 +152,30 @@ export default function PromoterDashboard() {
       );
       applyPromoterState(state);
       setEditingAward(null);
+      return true;
     } catch (err) {
       setApiError(
         err instanceof Error ? err.message : "No se pudo registrar el premio",
       );
+      return false;
     }
   };
 
-  const handleAddBase = async (amount: number, time: string) => {
+  const handleAddBase = async (
+    amount: number,
+    time: string,
+  ): Promise<boolean> => {
     try {
       setApiError(null);
       const state = await registerPromoterBase(amount, time, editingBase?.id);
       applyPromoterState(state);
       setEditingBase(null);
+      return true;
     } catch (err) {
       setApiError(
         err instanceof Error ? err.message : "No se pudo registrar la base",
       );
+      return false;
     }
   };
 
@@ -187,7 +194,7 @@ export default function PromoterDashboard() {
     totalIn: number,
     totalOut: number,
     observation: string,
-  ) => {
+  ): Promise<boolean> => {
     try {
       setApiError(null);
       const existingCounter = machineCounters.find(
@@ -199,7 +206,7 @@ export default function PromoterDashboard() {
             `Esta máquina (#${machineNumber}) ya tiene lectura del día. ¿Deseas actualizarla?`,
           )
         ) {
-          return;
+          return false;
         }
       }
       const state = await saveMachineReading(
@@ -210,10 +217,12 @@ export default function PromoterDashboard() {
       );
       applyPromoterState(state);
       setEditingCounter(null);
+      return true;
     } catch (err) {
       setApiError(
         err instanceof Error ? err.message : "No se pudo guardar el contador",
       );
+      return false;
     }
   };
 
@@ -238,20 +247,28 @@ export default function PromoterDashboard() {
     deliveredAmount: number,
     difference: number,
     vale?: Vale,
-  ) => {
+    closingSignature = "",
+  ): Promise<boolean> => {
     try {
       setApiError(null);
-      const state = await closePromoterShift(deliveredAmount, difference, vale);
+      const state = await closePromoterShift(
+        deliveredAmount,
+        difference,
+        vale,
+        closingSignature,
+      );
       applyPromoterState(state);
+      return true;
     } catch (err) {
       setApiError(
         err instanceof Error ? err.message : "No se pudo cerrar el turno",
       );
+      return false;
     }
   };
 
   return (
-    <div className="min-h-screen bg-black overflow-auto">
+    <div className="min-h-screen w-full overflow-x-hidden bg-black">
       {/* Animated background */}
       <div className="fixed inset-0 bg-gradient-to-br from-purple-950 via-black to-blue-950">
         <div className="absolute top-0 left-1/4 w-96 h-96 bg-purple-600/10 rounded-full blur-3xl animate-pulse" />
@@ -266,9 +283,9 @@ export default function PromoterDashboard() {
       </div>
 
       {/* Header */}
-      <header className="sticky top-0 z-50 backdrop-blur-2xl bg-black/60 border-b border-purple-500/20">
+      <header className="sticky top-0 z-50 w-full backdrop-blur-2xl bg-black/90 border-b border-purple-500/20">
         {apiError && (
-          <div className="px-6 py-2 bg-red-900/80 text-red-100 text-sm border-b border-red-500/40 flex justify-between gap-4">
+          <div className="px-3 sm:px-6 py-2 bg-red-900/80 text-red-100 text-sm border-b border-red-500/40 flex justify-between gap-4">
             <span>{apiError}</span>
             <button
               type="button"
@@ -279,77 +296,111 @@ export default function PromoterDashboard() {
             </button>
           </div>
         )}
-        <div className="px-6 py-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-6">
-              <div className="flex items-center gap-3">
-                <div className="w-14 h-14 bg-gradient-to-br from-purple-600/30 to-blue-600/30 rounded-xl flex items-center justify-center border border-purple-400/30">
-                  <Wallet className="w-7 h-7 text-purple-400" />
-                </div>
-                <div>
-                  <h1 className="text-2xl text-purple-100 tracking-wide">
-                    Dashboard de Promotor
-                  </h1>
-                  <p className="text-purple-300/50 text-sm">
-                    Control de efectivo y premios
-                  </p>
-                </div>
+        <div className="px-3 py-3 sm:px-6 sm:py-4">
+          <div className="flex min-w-0 items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-purple-400/30 bg-gradient-to-br from-purple-600/30 to-blue-600/30 sm:h-14 sm:w-14">
+                <Wallet className="h-5 w-5 text-purple-400 sm:h-7 sm:w-7" />
               </div>
-
-              <div className="h-12 w-px bg-purple-400/20" />
-
-              <div className="flex items-center gap-2">
-                <div className="w-10 h-10 bg-purple-600/20 rounded-lg flex items-center justify-center border border-purple-400/30">
-                  <Award className="w-5 h-5 text-purple-400" />
-                </div>
-                <div>
-                  <p className="text-purple-300/60 text-xs">Promotor</p>
-                  <p className="text-purple-100 font-medium">{promoterName}</p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <div className="w-10 h-10 bg-blue-600/20 rounded-lg flex items-center justify-center border border-blue-400/30">
-                  <Clock className="w-5 h-5 text-blue-400" />
-                </div>
-                <div>
-                  <p className="text-blue-300/60 text-xs">Tiempo de turno</p>
-                  <p className="text-blue-100 font-mono font-medium">
-                    {elapsedTime}
-                  </p>
-                </div>
+              <div className="min-w-0">
+                <h1 className="truncate text-lg tracking-wide text-purple-100 sm:text-2xl">
+                  Promotor
+                </h1>
+                <p className="hidden text-sm text-purple-300/50 sm:block">
+                  Control de efectivo y premios
+                </p>
               </div>
             </div>
 
             <button
+              aria-label="Cerrar sesión"
               onClick={() => {
                 clearStoredSession();
-                navigate("/");
+                navigate("/", { replace: true });
               }}
-              className="flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-red-600/80 to-red-700/80 hover:from-red-600 hover:to-red-700 text-white rounded-lg shadow-lg shadow-red-500/20 hover:shadow-red-500/40 transition-all duration-300"
+              className="flex h-11 w-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-red-600/80 to-red-700/80 text-white shadow-lg shadow-red-500/20 transition-all hover:from-red-600 hover:to-red-700 sm:w-auto sm:px-5"
             >
-              <LogOut className="w-5 h-5" />
-              <span className="tracking-wide">Salir</span>
+              <LogOut className="h-5 w-5" />
+              <span className="hidden tracking-wide sm:inline">Salir</span>
             </button>
           </div>
+          <div className="mt-2 flex min-w-0 items-center gap-2">
+            <div className="min-w-0 flex-1 truncate rounded-lg border border-purple-400/20 bg-purple-600/10 px-3 py-2 text-sm text-purple-100">
+              <AwardIcon className="mr-2 inline h-4 w-4 text-purple-400" />
+              {promoterName}
+            </div>
+            <div className="flex shrink-0 items-center gap-2 rounded-lg border border-blue-400/20 bg-blue-600/10 px-3 py-2 text-sm font-mono text-blue-100">
+              <Clock className="h-4 w-4 text-blue-400" />
+              {elapsedTime}
+            </div>
+          </div>
         </div>
+
+        <nav
+          aria-label="Acciones rápidas del promotor"
+          className={`grid ${userRole === "jefe-de-sala" ? "grid-cols-4" : "grid-cols-3"} gap-2 px-3 pb-3 sm:px-6`}
+        >
+          <button
+            type="button"
+            onClick={() => {
+              setEditingBase(null);
+              setShowAddBaseModal(true);
+            }}
+            className="flex min-h-16 flex-col items-center justify-center gap-1 rounded-xl border border-emerald-400/30 bg-emerald-600/15 px-2 text-emerald-200 transition-colors hover:bg-emerald-600/30"
+          >
+            <Plus className="h-5 w-5" />
+            <span className="text-xs font-medium">Base</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setEditingAward(null);
+              setShowRegisterAwardModal(true);
+            }}
+            className="flex min-h-16 flex-col items-center justify-center gap-1 rounded-xl border border-purple-400/30 bg-purple-600/15 px-2 text-purple-200 transition-colors hover:bg-purple-600/30"
+          >
+            <AwardIcon className="h-5 w-5" />
+            <span className="text-xs font-medium">Premio</span>
+          </button>
+          {userRole === "jefe-de-sala" && (
+            <button
+              type="button"
+              onClick={() => {
+                setEditingCounter(null);
+                setShowRegisterCounterModal(true);
+              }}
+              className="flex min-h-16 flex-col items-center justify-center gap-1 rounded-xl border border-cyan-400/30 bg-cyan-600/15 px-2 text-cyan-200 transition-colors hover:bg-cyan-600/30"
+            >
+              <Calculator className="h-5 w-5" />
+              <span className="text-xs font-medium">Contadores</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setShowCloseShiftModal(true)}
+            className="flex min-h-16 flex-col items-center justify-center gap-1 rounded-xl border border-fuchsia-400/30 bg-fuchsia-600/15 px-2 text-fuchsia-200 transition-colors hover:bg-fuchsia-600/30"
+          >
+            <FileCheck className="h-5 w-5" />
+            <span className="text-xs font-medium">Cerrar turno</span>
+          </button>
+        </nav>
       </header>
 
       {/* Main Content */}
-      <main className="relative z-10 p-6 max-w-[1600px] mx-auto">
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <main className="relative z-10 mx-auto w-full min-w-0 max-w-[1600px] px-3 py-4 sm:p-6">
+        <div className="grid min-w-0 grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-2">
           {/* BLOQUE 1: Mis Bases Recibidas */}
           <div className="relative backdrop-blur-xl bg-gradient-to-br from-black/50 via-emerald-950/20 to-black/50 border border-emerald-400/20 rounded-2xl overflow-hidden shadow-xl">
             <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-emerald-400/40 to-transparent" />
 
-            <div className="p-6">
-              <div className="flex items-center justify-between mb-6">
+            <div className="p-4 sm:p-6">
+              <div className="flex items-center justify-between gap-2 mb-4 sm:mb-6">
                 <div className="flex items-center gap-3">
                   <div className="w-12 h-12 bg-emerald-600/20 rounded-xl flex items-center justify-center border border-emerald-400/30">
                     <TrendingUp className="w-6 h-6 text-emerald-400" />
                   </div>
                   <div>
-                    <h2 className="text-2xl text-emerald-100 tracking-wide">
+                    <h2 className="text-lg sm:text-2xl text-emerald-100 tracking-wide">
                       💰 Mis Bases Recibidas
                     </h2>
                     <p className="text-emerald-300/50 text-sm">
@@ -360,7 +411,7 @@ export default function PromoterDashboard() {
 
                 <button
                   onClick={() => setShowAddBaseModal(true)}
-                  className="flex items-center gap-2 px-4 py-2 bg-emerald-600/20 hover:bg-emerald-600/40 border border-emerald-400/30 hover:border-emerald-400/50 rounded-lg transition-all"
+                  className="hidden sm:flex items-center gap-2 px-4 py-2 bg-emerald-600/20 hover:bg-emerald-600/40 border border-emerald-400/30 hover:border-emerald-400/50 rounded-lg transition-all"
                 >
                   <Plus className="w-4 h-4 text-emerald-400" />
                   <span className="text-emerald-300 text-sm">Añadir Base</span>
@@ -368,7 +419,7 @@ export default function PromoterDashboard() {
               </div>
 
               {/* Tabla de bases */}
-              <div className="bg-black/40 rounded-lg border border-emerald-400/20 overflow-hidden mb-4">
+              <div className="hidden sm:block bg-black/40 rounded-lg border border-emerald-400/20 overflow-hidden mb-4">
                 <table className="w-full">
                   <thead className="bg-emerald-600/10">
                     <tr className="border-b border-emerald-400/20">
@@ -417,6 +468,35 @@ export default function PromoterDashboard() {
                   </tbody>
                 </table>
               </div>
+              <div className="mb-4 space-y-2 sm:hidden">
+                {bases.map((base) => (
+                  <div
+                    key={base.id}
+                    className="flex items-center justify-between gap-3 rounded-lg border border-emerald-400/20 bg-black/40 p-3"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs text-emerald-300/60">
+                        {base.time} · Firmada
+                      </p>
+                      <p className="truncate font-mono text-lg text-emerald-300">
+                        {formatCOP(base.amount)}
+                      </p>
+                    </div>
+                    <button
+                      aria-label={`Editar base de ${formatCOP(base.amount)}`}
+                      onClick={() => handleEditBase(base)}
+                      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-emerald-400/30 bg-emerald-600/20"
+                    >
+                      <Edit2 className="h-4 w-4 text-emerald-400" />
+                    </button>
+                  </div>
+                ))}
+                {bases.length === 0 && (
+                  <p className="rounded-lg border border-emerald-400/20 bg-black/30 p-4 text-center text-sm text-emerald-300/60">
+                    Aún no tienes bases registradas.
+                  </p>
+                )}
+              </div>
 
               {/* Total con animación */}
               <div className="bg-gradient-to-r from-emerald-600/20 to-emerald-700/20 p-5 rounded-lg border border-emerald-400/30">
@@ -424,7 +504,7 @@ export default function PromoterDashboard() {
                   <span className="text-emerald-300/80 text-sm">
                     Total de dinero recibido:
                   </span>
-                  <span className="text-3xl text-emerald-400 font-mono font-bold">
+                  <span className="text-xl sm:text-3xl text-emerald-400 font-mono font-bold">
                     {formatCOP(totalBases)}
                   </span>
                 </div>
@@ -443,14 +523,14 @@ export default function PromoterDashboard() {
           <div className="relative backdrop-blur-xl bg-gradient-to-br from-black/50 via-purple-950/20 to-black/50 border border-purple-400/20 rounded-2xl overflow-hidden shadow-xl">
             <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-purple-400/40 to-transparent" />
 
-            <div className="p-6">
-              <div className="flex items-center justify-between mb-6">
+            <div className="p-4 sm:p-6">
+              <div className="flex items-center justify-between gap-2 mb-4 sm:mb-6">
                 <div className="flex items-center gap-3">
                   <div className="w-12 h-12 bg-purple-600/20 rounded-xl flex items-center justify-center border border-purple-400/30">
-                    <Award className="w-6 h-6 text-purple-400" />
+                    <AwardIcon className="w-6 h-6 text-purple-400" />
                   </div>
                   <div>
-                    <h2 className="text-2xl text-purple-100 tracking-wide">
+                    <h2 className="text-lg sm:text-2xl text-purple-100 tracking-wide">
                       🎁 Premios Pagados
                     </h2>
                     <p className="text-purple-300/50 text-sm">
@@ -464,7 +544,7 @@ export default function PromoterDashboard() {
                     setEditingAward(null);
                     setShowRegisterAwardModal(true);
                   }}
-                  className="flex items-center gap-2 px-4 py-2 bg-purple-600/20 hover:bg-purple-600/40 border border-purple-400/30 hover:border-purple-400/50 rounded-lg transition-all"
+                  className="hidden sm:flex items-center gap-2 px-4 py-2 bg-purple-600/20 hover:bg-purple-600/40 border border-purple-400/30 hover:border-purple-400/50 rounded-lg transition-all"
                 >
                   <Plus className="w-4 h-4 text-purple-400" />
                   <span className="text-purple-300 text-sm">
@@ -474,7 +554,7 @@ export default function PromoterDashboard() {
               </div>
 
               {/* Tabla de premios */}
-              <div className="bg-black/40 rounded-lg border border-purple-400/20 overflow-hidden mb-4 max-h-80 overflow-y-auto">
+              <div className="hidden sm:block bg-black/40 rounded-lg border border-purple-400/20 overflow-hidden mb-4 max-h-80 overflow-y-auto">
                 <table className="w-full">
                   <thead className="sticky top-0 bg-purple-600/10 backdrop-blur-sm">
                     <tr className="border-b border-purple-400/20">
@@ -520,6 +600,35 @@ export default function PromoterDashboard() {
                   </tbody>
                 </table>
               </div>
+              <div className="mb-4 max-h-80 space-y-2 overflow-y-auto sm:hidden">
+                {awards.map((award) => (
+                  <div
+                    key={award.id}
+                    className="flex items-center justify-between gap-3 rounded-lg border border-purple-400/20 bg-black/40 p-3"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs text-purple-300/60">
+                        {award.time} · Máquina #{award.machine}
+                      </p>
+                      <p className="truncate font-mono text-lg text-purple-300">
+                        {formatCOP(award.amount)}
+                      </p>
+                    </div>
+                    <button
+                      aria-label={`Editar premio de máquina ${award.machine}`}
+                      onClick={() => handleEditAward(award)}
+                      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-purple-400/30 bg-purple-600/20"
+                    >
+                      <Edit2 className="h-4 w-4 text-purple-400" />
+                    </button>
+                  </div>
+                ))}
+                {awards.length === 0 && (
+                  <p className="rounded-lg border border-purple-400/20 bg-black/30 p-4 text-center text-sm text-purple-300/60">
+                    Aún no has registrado premios.
+                  </p>
+                )}
+              </div>
 
               {/* Total */}
               <div className="bg-gradient-to-r from-purple-600/20 to-purple-700/20 p-4 rounded-lg border border-purple-400/30">
@@ -539,13 +648,13 @@ export default function PromoterDashboard() {
           <div className="relative backdrop-blur-xl bg-gradient-to-br from-black/50 via-blue-950/20 to-black/50 border border-blue-400/20 rounded-2xl overflow-hidden shadow-xl">
             <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-blue-400/40 to-transparent" />
 
-            <div className="p-6">
+            <div className="p-4 sm:p-6">
               <div className="flex items-center gap-3 mb-6">
                 <div className="w-12 h-12 bg-blue-600/20 rounded-xl flex items-center justify-center border border-blue-400/30">
                   <Wallet className="w-6 h-6 text-blue-400" />
                 </div>
                 <div>
-                  <h2 className="text-2xl text-blue-100 tracking-wide">
+                  <h2 className="text-lg sm:text-2xl text-blue-100 tracking-wide">
                     👝 Mi Dinero en Canguro
                   </h2>
                   <p className="text-blue-300/50 text-sm">
@@ -713,13 +822,13 @@ export default function PromoterDashboard() {
           <div className="relative backdrop-blur-xl bg-gradient-to-br from-black/50 via-fuchsia-950/20 to-black/50 border border-fuchsia-400/20 rounded-2xl overflow-hidden shadow-xl">
             <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-fuchsia-400/40 to-transparent" />
 
-            <div className="p-6">
+            <div className="p-4 sm:p-6">
               <div className="flex items-center gap-3 mb-6">
                 <div className="w-12 h-12 bg-fuchsia-600/20 rounded-xl flex items-center justify-center border border-fuchsia-400/30">
                   <Calculator className="w-6 h-6 text-fuchsia-400" />
                 </div>
                 <div>
-                  <h2 className="text-2xl text-fuchsia-100 tracking-wide">
+                  <h2 className="text-lg sm:text-2xl text-fuchsia-100 tracking-wide">
                     📊 Cuadre de Turno
                   </h2>
                   <p className="text-fuchsia-300/50 text-sm">
@@ -789,14 +898,14 @@ export default function PromoterDashboard() {
             <div className="relative backdrop-blur-xl bg-gradient-to-br from-black/50 via-cyan-950/20 to-black/50 border border-cyan-400/20 rounded-2xl overflow-hidden shadow-xl lg:col-span-2">
               <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-cyan-400/40 to-transparent" />
 
-              <div className="p-6">
+              <div className="p-4 sm:p-6">
                 <div className="flex items-center justify-between mb-6">
                   <div className="flex items-center gap-3">
                     <div className="w-12 h-12 bg-cyan-600/20 rounded-xl flex items-center justify-center border border-cyan-400/30">
                       <Activity className="w-6 h-6 text-cyan-400" />
                     </div>
                     <div>
-                      <h2 className="text-2xl text-cyan-100 tracking-wide">
+                      <h2 className="text-lg sm:text-2xl text-cyan-100 tracking-wide">
                         🎰 Control de Contadores de Máquinas
                       </h2>
                       <p className="text-cyan-300/50 text-sm">
@@ -810,7 +919,7 @@ export default function PromoterDashboard() {
                       setEditingCounter(null);
                       setShowRegisterCounterModal(true);
                     }}
-                    className="flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-cyan-600/80 to-cyan-700/80 hover:from-cyan-600 hover:to-cyan-700 text-white rounded-lg shadow-lg shadow-cyan-500/20 hover:shadow-cyan-500/40 transition-all duration-300"
+                    className="hidden sm:flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-cyan-600/80 to-cyan-700/80 hover:from-cyan-600 hover:to-cyan-700 text-white rounded-lg shadow-lg shadow-cyan-500/20 hover:shadow-cyan-500/40 transition-all duration-300"
                   >
                     <Plus className="w-5 h-5" />
                     <span className="tracking-wide">Registrar Contador</span>
@@ -823,7 +932,7 @@ export default function PromoterDashboard() {
                     <p className="text-cyan-300/60 text-xs mb-1">
                       Máquinas Registradas
                     </p>
-                    <p className="text-3xl text-cyan-400 font-mono">
+                    <p className="text-xl sm:text-3xl text-cyan-400 font-mono">
                       {machineCounters.length}/30
                     </p>
                   </div>
@@ -831,14 +940,14 @@ export default function PromoterDashboard() {
                     <p className="text-cyan-300/60 text-xs mb-1">
                       Hora de Última Lectura
                     </p>
-                    <p className="text-3xl text-cyan-400 font-mono">
+                    <p className="text-xl sm:text-3xl text-cyan-400 font-mono">
                       {getLastReadingTime()}
                     </p>
                   </div>
                 </div>
 
                 {/* Tabla de contadores */}
-                <div className="bg-black/40 rounded-lg border border-cyan-400/20 overflow-hidden">
+                <div className="hidden sm:block bg-black/40 rounded-lg border border-cyan-400/20 overflow-hidden">
                   <div className="overflow-x-auto">
                     <table className="w-full">
                       <thead className="bg-cyan-600/10">
@@ -929,10 +1038,58 @@ export default function PromoterDashboard() {
                     </table>
                   </div>
                 </div>
+                <div className="space-y-2 sm:hidden">
+                  {sortedCounters.map((counter) => {
+                    const profit = counter.totalIn - counter.totalOut;
+                    return (
+                      <div
+                        key={counter.id}
+                        className="rounded-lg border border-cyan-400/20 bg-black/40 p-3"
+                      >
+                        <div className="mb-2 flex items-center justify-between">
+                          <span className="font-bold text-cyan-200">
+                            Máquina #{counter.machineNumber}
+                          </span>
+                          <button
+                            aria-label={`Editar contador máquina ${counter.machineNumber}`}
+                            onClick={() => handleEditCounter(counter)}
+                            className="flex h-11 w-11 items-center justify-center rounded-lg border border-cyan-400/30 bg-cyan-600/20"
+                          >
+                            <Edit2 className="h-4 w-4 text-cyan-400" />
+                          </button>
+                        </div>
+                        <p className="mb-2 text-xs text-cyan-300/60">
+                          Lectura {counter.time}
+                        </p>
+                        <div className="grid grid-cols-2 gap-2 text-sm">
+                          <p className="text-emerald-300">
+                            IN: {formatCOP(counter.totalIn)}
+                          </p>
+                          <p className="text-purple-300">
+                            OUT: {formatCOP(counter.totalOut)}
+                          </p>
+                          <p className="col-span-2 text-cyan-200">
+                            Neto: {formatCOP(profit)}
+                          </p>
+                        </div>
+                        {counter.observation && (
+                          <p className="mt-2 break-words text-xs text-cyan-200/70">
+                            {counter.observation}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+                  {sortedCounters.length === 0 && (
+                    <p className="rounded-lg border border-cyan-400/20 bg-black/30 p-4 text-center text-sm text-cyan-300/60">
+                      No hay contadores registrados.
+                    </p>
+                  )}
+                </div>
 
                 {/* Totales */}
                 {machineCounters.length > 0 && (
-                  <div className="mt-6 grid grid-cols-3 gap-4">
+                  <div className="mt-4 grid grid-cols-1 gap-3 sm:mt-6 sm:grid-cols-3 sm:gap-4">
                     <div className="bg-gradient-to-r from-emerald-600/20 to-emerald-700/20 p-4 rounded-lg border border-emerald-400/30">
                       <p className="text-emerald-300/60 text-xs mb-1">
                         Total IN
@@ -994,6 +1151,7 @@ export default function PromoterDashboard() {
           totalBases={totalBases}
           totalAwards={totalAwards}
           shouldReturn={expectedMoney}
+          onConfirmClosing={handleConfirmClosing}
           onClose={() => setShowCloseShiftModal(false)}
         />
       )}
@@ -1036,7 +1194,7 @@ function RegisterCounterModal({
     totalIn: number,
     totalOut: number,
     observation: string,
-  ) => void;
+  ) => Promise<boolean>;
   editingCounter: MachineCounter | null;
 }) {
   const [machineNumber, setMachineNumber] = useState(
@@ -1051,15 +1209,26 @@ function RegisterCounterModal({
   const [observation, setObservation] = useState(
     editingCounter?.observation || "",
   );
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     const machine = parseInt(machineNumber);
     const inValue = parseFloat(totalIn);
     const outValue = parseFloat(totalOut);
 
     if (machine > 0 && inValue >= 0 && outValue >= 0) {
-      onRegister(machine, inValue, outValue, observation);
-      onClose();
+      setIsSubmitting(true);
+      setSubmitError(null);
+      try {
+        const saved = await onRegister(machine, inValue, outValue, observation);
+        if (saved) onClose();
+        else setSubmitError("No se guardó el contador. Revisa la conexión e inténtalo otra vez.");
+      } catch (err) {
+        setSubmitError(err instanceof Error ? err.message : "No se pudo guardar el contador");
+      } finally {
+        setIsSubmitting(false);
+      }
     }
   };
 
@@ -1072,11 +1241,11 @@ function RegisterCounterModal({
     parseFloat(totalOut) >= 0;
 
   return (
-    <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-6">
-      <div className="relative w-full max-w-md bg-gradient-to-br from-black/90 via-cyan-950/40 to-black/90 border border-cyan-400/30 rounded-2xl shadow-2xl">
+    <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-2 sm:p-6">
+      <div className="relative w-full max-w-md max-h-[calc(100dvh-16px)] overflow-y-auto bg-gradient-to-br from-black/90 via-cyan-950/40 to-black/90 border border-cyan-400/30 rounded-2xl shadow-2xl">
         <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-cyan-400/40 to-transparent" />
 
-        <div className="p-6">
+        <div className="p-4 sm:p-6">
           <div className="flex items-center justify-between mb-6">
             <div>
               <h2 className="text-xl text-cyan-100 tracking-wide">
@@ -1101,6 +1270,7 @@ function RegisterCounterModal({
               <input
                 type="number"
                 min="1"
+                inputMode="numeric"
                 value={machineNumber}
                 onChange={(e) => {
                   const val = e.target.value;
@@ -1121,6 +1291,7 @@ function RegisterCounterModal({
               <input
                 type="number"
                 min="0"
+                inputMode="numeric"
                 value={totalIn}
                 onChange={(e) => {
                   const val = e.target.value;
@@ -1146,6 +1317,7 @@ function RegisterCounterModal({
               <input
                 type="number"
                 min="0"
+                inputMode="numeric"
                 value={totalOut}
                 onChange={(e) => {
                   const val = e.target.value;
@@ -1193,6 +1365,12 @@ function RegisterCounterModal({
             </div>
           </div>
 
+          {submitError && (
+            <p role="alert" className="mt-4 rounded-lg bg-red-900/40 p-3 text-sm text-red-200">
+              {submitError}
+            </p>
+          )}
+
           <div className="flex gap-3 mt-6">
             <button
               onClick={onClose}
@@ -1202,11 +1380,15 @@ function RegisterCounterModal({
             </button>
             <button
               onClick={handleSubmit}
-              disabled={!isValid}
+              disabled={!isValid || isSubmitting}
               className="flex-1 px-4 py-3 bg-gradient-to-r from-cyan-600/80 to-cyan-700/80 hover:from-cyan-600 hover:to-cyan-700 disabled:from-gray-600/40 disabled:to-gray-700/40 disabled:cursor-not-allowed text-white rounded-lg transition-all flex items-center justify-center gap-2"
             >
               <CheckCircle className="w-5 h-5" />
-              {editingCounter ? "Actualizar" : "Registrar"}
+              {isSubmitting
+                ? "Guardando..."
+                : editingCounter
+                  ? "Actualizar"
+                  : "Registrar"}
             </button>
           </div>
 

@@ -63,6 +63,16 @@ export default function Login() {
         return;
       }
 
+      if (session.role === "doorkeeper") {
+        navigate("/doorkeeper", { replace: true });
+        return;
+      }
+
+      if (session.role === "kitchen") {
+        navigate("/kitchen", { replace: true });
+        return;
+      }
+
       navigate("/cashier", { replace: true });
     } catch (err) {
       setFeedback({
@@ -398,9 +408,6 @@ export default function Login() {
                             className="bg-black text-white"
                           >
                             Cocina
-                          </option>
-                          <option value="admin" className="bg-black text-white">
-                            Administrador
                           </option>
                         </select>
                       </div>

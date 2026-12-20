@@ -16,6 +16,7 @@ from app.domains.operations.schemas import (
     DeliverBaseRequest,
     RegisterAwardRequest,
     RegisterBonusRequest,
+    ValePayload,
 )
 from app.infrastructure.database import get_db, reset_db_for_tests
 from app.shared.schemas import LoginRequest
@@ -83,7 +84,11 @@ class OperationsFlowTests(unittest.TestCase):
             closed = ops.close_shift(
                 db,
                 promotest,
-                CloseShiftRequest(delivered_amount=75000, difference=0),
+                CloseShiftRequest(
+                    delivered_amount=75000,
+                    difference=0,
+                    closing_signature="data:image/png;base64,test",
+                ),
             )
             self.assertEqual(closed["promoter"]["status"], "closed")
             self.assertIsNotNone(closed["promoter"]["closing"])
@@ -92,6 +97,60 @@ class OperationsFlowTests(unittest.TestCase):
             self.assertGreaterEqual(len(turnos), 1)
             audit = ops.list_audit_events(db)
             self.assertGreater(len(audit), 0)
+
+    def test_close_recalculates_difference_and_persists_signatures(self) -> None:
+        with next(get_db()) as db:
+            cashier = ops.get_actor(db, "cashier")
+            created = ops.create_promoter(
+                db,
+                cashier,
+                CreatePromoterRequest(
+                    name="Promotor Cuadre",
+                    username="promotorcuadre",
+                    password="promoter123",
+                ),
+            )
+            ops.deliver_base(
+                db,
+                cashier,
+                DeliverBaseRequest(
+                    promoter_shift_id=created["id"],
+                    amount=100000,
+                    signature="base",
+                ),
+            )
+
+            from app.domains.users.repository import UserRepository
+
+            promoter = UserRepository(db).get_by_username("promotorcuadre")
+            assert promoter is not None
+            ops.register_award(
+                db, promoter, RegisterAwardRequest(machine=3, amount=25000)
+            )
+            closed = ops.close_shift(
+                db,
+                promoter,
+                CloseShiftRequest(
+                    delivered_amount=70000,
+                    difference=0,
+                    closing_signature="data:image/png;base64,closing",
+                    vale=ValePayload(
+                        type="SOBRANTE",
+                        value=1,
+                        observations="Diferencia de prueba",
+                        signature="data:image/png;base64,vale",
+                    ),
+                ),
+            )
+
+            closing = closed["promoter"]["closing"]
+            self.assertEqual(closing["difference"], 5000)
+            self.assertEqual(closing["vale"]["type"], "FALTANTE")
+            self.assertEqual(closing["vale"]["value"], 5000)
+            self.assertEqual(
+                closing["vale"]["closingSignature"],
+                "data:image/png;base64,closing",
+            )
 
 
 if __name__ == "__main__":

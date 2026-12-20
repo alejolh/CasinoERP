@@ -1,8 +1,5 @@
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
-
 from app.domains.auth.dependencies import require_roles
 from app.domains.operations import service as ops
 from app.domains.operations.schemas import (
@@ -13,6 +10,8 @@ from app.domains.operations.schemas import (
 )
 from app.domains.users.models import User
 from app.infrastructure.database import get_db
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
 
 router = APIRouter()
 
@@ -28,7 +27,9 @@ def promoter_state(
 @router.get("/summary")
 def promoters_summary(
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(require_roles("promoter", "jefe-de-sala", "cashier"))],
+    user: Annotated[
+        User, Depends(require_roles("promoter", "jefe-de-sala", "cashier"))
+    ],
 ) -> dict[str, Any]:
     day = ops.get_or_create_business_day(db, user)
     promoters = ops.list_promoter_shifts(db, day)
@@ -72,6 +73,17 @@ def close_my_shift(
         return ops.close_shift(db, user, payload)
     except ops.OperationsError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/machine-readings")
+def list_machine_readings(
+    db: Annotated[Session, Depends(get_db)],
+    _: Annotated[
+        User, Depends(require_roles("promoter", "jefe-de-sala", "admin", "cashier"))
+    ],
+) -> list[dict[str, Any]]:
+    """Contadores de máquinas del día actual (lectura para admin/cajera)."""
+    return ops.list_machine_readings_today(db)
 
 
 @router.post("/machine-readings")

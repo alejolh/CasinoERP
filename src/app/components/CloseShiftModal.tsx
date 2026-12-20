@@ -7,16 +7,39 @@ interface CloseShiftModalProps {
   totalAwards: number;
   shouldReturn: number;
   onClose: () => void;
-  onConfirmClosing?: (deliveredAmount: number, difference: number, vale?: any) => void;
+  onConfirmClosing: (
+    deliveredAmount: number,
+    difference: number,
+    vale?: {
+      type: "FALTANTE" | "SOBRANTE";
+      value: number;
+      observations: string;
+      signature: string;
+      closingSignature: string;
+      date: string;
+      time: string;
+    },
+    closingSignature: string,
+  ) => Promise<boolean>;
 }
 
-export default function CloseShiftModal({ totalBases, totalAwards, shouldReturn, onClose, onConfirmClosing }: CloseShiftModalProps) {
+export default function CloseShiftModal({
+  totalBases,
+  totalAwards,
+  shouldReturn,
+  onClose,
+  onConfirmClosing,
+}: CloseShiftModalProps) {
   const [deliveringAmount, setDeliveringAmount] = useState('');
   const [isDrawing, setIsDrawing] = useState(false);
   const [signatureSaved, setSignatureSaved] = useState(false);
+  const [signatureDrawn, setSignatureDrawn] = useState(false);
   const [valeObservations, setValeObservations] = useState('');
   const [valeSignatureSaved, setValeSignatureSaved] = useState(false);
   const [isDrawingVale, setIsDrawingVale] = useState(false);
+  const [valeSignatureDrawn, setValeSignatureDrawn] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const valeCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -25,34 +48,54 @@ export default function CloseShiftModal({ totalBases, totalAwards, shouldReturn,
   // En nuestro backend/modelo difference = esperado - entregado. Si esperado > entregado es FALTANTE (positivo)
   const difference = shouldReturn - delivered;
   const isBalanced = Math.abs(difference) < 1;
-  const hasDifference = deliveringAmount && parseFloat(deliveringAmount) > 0 && !isBalanced;
+  const hasDifference = deliveringAmount !== '' && !isBalanced;
 
-  // Funciones para firma del cierre
-  const startDrawing = (e: React.MouseEvent<HTMLCanvasElement>) => {
+  const canvasPoint = (
+    canvas: HTMLCanvasElement,
+    event: React.PointerEvent<HTMLCanvasElement>,
+  ) => {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: ((event.clientX - rect.left) / rect.width) * canvas.width,
+      y: ((event.clientY - rect.top) / rect.height) * canvas.height,
+    };
+  };
+
+  const startDrawing = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    e.preventDefault();
     setIsDrawing(true);
+    setSignatureSaved(false);
     const canvas = canvasRef.current;
     if (canvas) {
+      canvas.setPointerCapture(e.pointerId);
       const ctx = canvas.getContext('2d');
       if (ctx) {
-        const rect = canvas.getBoundingClientRect();
+        const point = canvasPoint(canvas, e);
+        ctx.fillStyle = '#c084fc';
         ctx.beginPath();
-        ctx.moveTo(e.clientX - rect.left, e.clientY - rect.top);
+        ctx.arc(point.x, point.y, 1.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(point.x, point.y);
+        setSignatureDrawn(true);
       }
     }
   };
 
-  const draw = (e: React.MouseEvent<HTMLCanvasElement>) => {
+  const draw = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!isDrawing) return;
+    e.preventDefault();
     const canvas = canvasRef.current;
     if (canvas) {
       const ctx = canvas.getContext('2d');
       if (ctx) {
-        const rect = canvas.getBoundingClientRect();
-        ctx.lineTo(e.clientX - rect.left, e.clientY - rect.top);
+        const point = canvasPoint(canvas, e);
+        ctx.lineTo(point.x, point.y);
         ctx.strokeStyle = '#c084fc';
         ctx.lineWidth = 2;
         ctx.lineCap = 'round';
         ctx.stroke();
+        setSignatureDrawn(true);
       }
     }
   };
@@ -69,39 +112,49 @@ export default function CloseShiftModal({ totalBases, totalAwards, shouldReturn,
         ctx.clearRect(0, 0, canvas.width, canvas.height);
       }
     }
+    setSignatureDrawn(false);
     setSignatureSaved(false);
   };
 
   const saveSignature = () => {
-    setSignatureSaved(true);
+    setSignatureSaved(signatureDrawn);
   };
 
-  // Funciones para firma del vale
-  const startDrawingVale = (e: React.MouseEvent<HTMLCanvasElement>) => {
+  const startDrawingVale = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    e.preventDefault();
     setIsDrawingVale(true);
+    setValeSignatureSaved(false);
     const canvas = valeCanvasRef.current;
     if (canvas) {
+      canvas.setPointerCapture(e.pointerId);
       const ctx = canvas.getContext('2d');
       if (ctx) {
-        const rect = canvas.getBoundingClientRect();
+        const point = canvasPoint(canvas, e);
+        ctx.fillStyle = difference > 0 ? '#facc15' : '#ef4444';
         ctx.beginPath();
-        ctx.moveTo(e.clientX - rect.left, e.clientY - rect.top);
+        ctx.arc(point.x, point.y, 1.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(point.x, point.y);
+        setValeSignatureDrawn(true);
       }
     }
   };
 
-  const drawVale = (e: React.MouseEvent<HTMLCanvasElement>) => {
+  const drawVale = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!isDrawingVale) return;
+    e.preventDefault();
     const canvas = valeCanvasRef.current;
     if (canvas) {
       const ctx = canvas.getContext('2d');
       if (ctx) {
-        const rect = canvas.getBoundingClientRect();
-        ctx.lineTo(e.clientX - rect.left, e.clientY - rect.top);
+        const point = canvasPoint(canvas, e);
+        ctx.lineTo(point.x, point.y);
         ctx.strokeStyle = difference > 0 ? '#facc15' : '#ef4444';
         ctx.lineWidth = 2;
         ctx.lineCap = 'round';
         ctx.stroke();
+        setValeSignatureDrawn(true);
       }
     }
   };
@@ -118,63 +171,75 @@ export default function CloseShiftModal({ totalBases, totalAwards, shouldReturn,
         ctx.clearRect(0, 0, canvas.width, canvas.height);
       }
     }
+    setValeSignatureDrawn(false);
     setValeSignatureSaved(false);
   };
 
   const saveValeSignature = () => {
-    setValeSignatureSaved(true);
+    setValeSignatureSaved(valeSignatureDrawn);
   };
 
-  const handleCloseShift = () => {
-    // Validar según si hay diferencia o no
-    if (hasDifference) {
-      // Si hay diferencia, debe tener vale completo (observaciones + firma del vale) + firma del cierre
-      if (valeObservations.trim() && valeSignatureSaved && signatureSaved) {
-        const type = difference > 0 ? 'FALTANTE' : 'SOBRANTE';
-        const absoluteDiff = Math.abs(difference);
-        alert(`✓ Turno cerrado exitosamente.\nVale por ${type} registrado: ${formatCOP(absoluteDiff)}`);
-        
-        if (onConfirmClosing) {
-          onConfirmClosing(delivered, difference, {
-            type,
-            value: absoluteDiff,
-            observations: valeObservations,
-            signature: 'firma-vale-digital',
-            closingSignature: 'firma-cierre-digital',
-            date: new Date().toISOString().split('T')[0],
-            time: new Date().toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' })
-          });
+  const handleCloseShift = async () => {
+    if (!canSubmit) return;
+    setIsSubmitting(true);
+    setSubmitError(null);
+    const closingSignature =
+      canvasRef.current?.toDataURL("image/png") ?? "";
+    const vale = hasDifference
+      ? {
+          type: difference > 0 ? "FALTANTE" as const : "SOBRANTE" as const,
+          value: Math.abs(difference),
+          observations: valeObservations.trim(),
+          signature: valeCanvasRef.current?.toDataURL("image/png") ?? "",
+          closingSignature,
+          date: new Date().toISOString().split("T")[0],
+          time: new Date().toLocaleTimeString("es-CO", {
+            hour: "2-digit",
+            minute: "2-digit",
+          }),
         }
-        onClose();
+      : undefined;
+
+    try {
+      const saved = await onConfirmClosing(
+        delivered,
+        difference,
+        vale,
+        closingSignature,
+      );
+      if (!saved) {
+        setSubmitError("No se guardó el cierre. Revisa la conexión e inténtalo de nuevo.");
+        return;
       }
-    } else {
-      // Si no hay diferencia, solo necesita firma del cierre
-      if (signatureSaved) {
-        alert('✓ Turno cerrado exitosamente. El dinero ha sido entregado a la cajera.');
-        if (onConfirmClosing) {
-          onConfirmClosing(delivered, 0);
-        }
-        onClose();
-      }
+      alert(
+        hasDifference
+          ? `Turno cerrado. Vale por ${formatCOP(Math.abs(difference))} registrado.`
+          : "Turno cerrado y guardado correctamente.",
+      );
+      onClose();
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error ? err.message : "No se pudo guardar el cierre",
+      );
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
-  // Condiciones para habilitar botón de cierre
-  const canSubmit = deliveringAmount && parseFloat(deliveringAmount) > 0 && signatureSaved &&
+  const canSubmit = deliveringAmount !== '' && delivered >= 0 && signatureSaved &&
     (isBalanced || (valeObservations.trim() && valeSignatureSaved));
 
-  // Determinar qué paso mostrar para firma
   const showValeStep = hasDifference;
-  const showFinalSignature = deliveringAmount && parseFloat(deliveringAmount) > 0 &&
+  const showFinalSignature = deliveringAmount !== '' && delivered >= 0 &&
     (isBalanced || (showValeStep && valeObservations.trim() && valeSignatureSaved));
 
   return (
-    <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-6 overflow-y-auto">
-      <div className="relative w-full max-w-3xl my-8 bg-gradient-to-br from-black/90 via-fuchsia-950/40 to-black/90 border border-fuchsia-400/30 rounded-2xl shadow-2xl">
+    <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-2 sm:p-6 overflow-y-auto">
+      <div className="relative w-full max-w-3xl max-h-[calc(100dvh-16px)] overflow-y-auto bg-gradient-to-br from-black/90 via-fuchsia-950/40 to-black/90 border border-fuchsia-400/30 rounded-2xl shadow-2xl">
         <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-fuchsia-400/40 to-transparent" />
 
         {/* Header */}
-        <div className="p-6 border-b border-fuchsia-400/20">
+        <div className="p-4 sm:p-6 border-b border-fuchsia-400/20">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
               <div className="w-12 h-12 bg-fuchsia-600/20 rounded-xl flex items-center justify-center border border-fuchsia-400/30">
@@ -195,7 +260,7 @@ export default function CloseShiftModal({ totalBases, totalAwards, shouldReturn,
         </div>
 
         {/* Content */}
-        <div className="p-6 space-y-6">
+        <div className="p-4 sm:p-6 space-y-4 sm:space-y-6">
           {/* Paso 1: Resumen del turno */}
           <div className="bg-black/40 p-5 rounded-lg border border-fuchsia-400/20">
             <div className="flex items-center gap-2 mb-4">
@@ -415,23 +480,23 @@ export default function CloseShiftModal({ totalBases, totalAwards, shouldReturn,
                   ref={valeCanvasRef}
                   width={600}
                   height={150}
-                  className={`w-full bg-black/60 border-2 rounded-lg cursor-crosshair ${
+                  onPointerDown={startDrawingVale}
+                  onPointerMove={drawVale}
+                  onPointerUp={stopDrawingVale}
+                  onPointerCancel={stopDrawingVale}
+                  className={`w-full touch-none bg-black/60 border-2 rounded-lg ${
                     difference > 0
-                      ? 'border-yellow-400/40'
-                      : 'border-red-400/40'
+                      ? "border-yellow-400/40"
+                      : "border-red-400/40"
                   }`}
-                  onMouseDown={startDrawingVale}
-                  onMouseMove={drawVale}
-                  onMouseUp={stopDrawingVale}
-                  onMouseLeave={stopDrawingVale}
                 />
 
                 {!valeSignatureSaved ? (
                   <button
                     onClick={saveValeSignature}
-                    disabled={!valeObservations.trim()}
+                    disabled={!valeObservations.trim() || !valeSignatureDrawn}
                     className={`w-full mt-3 px-4 py-3 rounded-lg transition-all flex items-center justify-center gap-2 ${
-                      valeObservations.trim()
+                      valeObservations.trim() && valeSignatureDrawn
                         ? difference > 0
                           ? 'bg-yellow-600/80 hover:bg-yellow-600 text-white'
                           : 'bg-red-600/80 hover:bg-red-600 text-white'
@@ -480,16 +545,17 @@ export default function CloseShiftModal({ totalBases, totalAwards, shouldReturn,
                 ref={canvasRef}
                 width={600}
                 height={200}
-                className="w-full bg-black/60 border-2 border-fuchsia-400/30 rounded-lg cursor-crosshair"
-                onMouseDown={startDrawing}
-                onMouseMove={draw}
-                onMouseUp={stopDrawing}
-                onMouseLeave={stopDrawing}
+                onPointerDown={startDrawing}
+                onPointerMove={draw}
+                onPointerUp={stopDrawing}
+                onPointerCancel={stopDrawing}
+                className="w-full touch-none bg-black/60 border-2 border-fuchsia-400/30 rounded-lg"
               />
 
               {!signatureSaved ? (
                 <button
                   onClick={saveSignature}
+                  disabled={!signatureDrawn}
                   className="w-full mt-4 px-4 py-3 bg-fuchsia-600/80 hover:bg-fuchsia-600 text-white rounded-lg transition-all flex items-center justify-center gap-2"
                 >
                   <CheckCircle className="w-5 h-5" />
@@ -506,7 +572,12 @@ export default function CloseShiftModal({ totalBases, totalAwards, shouldReturn,
         </div>
 
         {/* Footer */}
-        <div className="p-6 border-t border-fuchsia-400/20 flex gap-3">
+        {submitError && (
+          <p role="alert" className="mx-4 sm:mx-6 mt-4 rounded-lg bg-red-900/40 p-3 text-sm text-red-200">
+            {submitError}
+          </p>
+        )}
+        <div className="p-4 sm:p-6 border-t border-fuchsia-400/20 flex flex-col-reverse sm:flex-row gap-3">
           <button
             onClick={onClose}
             className="flex-1 px-4 py-3 bg-black/60 hover:bg-black/80 border border-fuchsia-400/20 hover:border-fuchsia-400/40 text-fuchsia-200 rounded-lg transition-all"
@@ -515,11 +586,15 @@ export default function CloseShiftModal({ totalBases, totalAwards, shouldReturn,
           </button>
           <button
             onClick={handleCloseShift}
-            disabled={!canSubmit}
+            disabled={!canSubmit || isSubmitting}
             className="flex-1 px-4 py-3 bg-gradient-to-r from-fuchsia-600/80 to-fuchsia-700/80 hover:from-fuchsia-600 hover:to-fuchsia-700 disabled:from-gray-600/40 disabled:to-gray-700/40 disabled:cursor-not-allowed text-white rounded-lg shadow-lg transition-all flex items-center justify-center gap-2"
           >
             <FileCheck className="w-5 h-5" />
-            {hasDifference ? 'Cerrar Turno con Vale' : 'Cerrar Turno Definitivamente'}
+            {isSubmitting
+              ? "Guardando..."
+              : hasDifference
+                ? "Cerrar Turno con Vale"
+                : "Cerrar Turno"}
           </button>
         </div>
 

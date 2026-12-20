@@ -51,8 +51,9 @@ class ManualBaseRequest(BaseModel):
 
 
 class CloseShiftRequest(BaseModel):
-    delivered_amount: float
+    delivered_amount: float = Field(ge=0)
     difference: float
+    closing_signature: str = ""
     vale: ValePayload | None = None
 
 

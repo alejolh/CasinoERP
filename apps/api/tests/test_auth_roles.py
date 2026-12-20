@@ -19,6 +19,9 @@ class AuthRoleTests(unittest.TestCase):
         reset_db_for_tests()
         cls.client = TestClient(app)
 
+    def setUp(self) -> None:
+        reset_db_for_tests()
+
     def test_protected_route_requires_token(self) -> None:
         response = self.client.get("/api/v1/users/me")
         self.assertEqual(response.status_code, 401)
@@ -45,6 +48,68 @@ class AuthRoleTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["role"], "cashier")
+
+    def test_turnos_history_is_admin_only(self) -> None:
+        cashier_login = self.client.post(
+            "/api/v1/auth/login",
+            json={"username": "cashier", "password": "cashier123"},
+        )
+        admin_login = self.client.post(
+            "/api/v1/auth/login",
+            json={"username": "admin", "password": "admin12345"},
+        )
+
+        cashier_response = self.client.get(
+            "/api/v1/cashier/turnos",
+            headers={
+                "Authorization": f"Bearer {cashier_login.json()['access_token']}"
+            },
+        )
+        admin_response = self.client.get(
+            "/api/v1/cashier/turnos",
+            headers={"Authorization": f"Bearer {admin_login.json()['access_token']}"},
+        )
+
+        self.assertEqual(cashier_response.status_code, 403)
+        self.assertEqual(admin_response.status_code, 200)
+
+    def test_admin_can_create_and_deactivate_another_admin(self) -> None:
+        admin_login = self.client.post(
+            "/api/v1/auth/login",
+            json={"username": "admin", "password": "admin12345"},
+        )
+        admin_token = admin_login.json()["access_token"]
+        create_response = self.client.post(
+            "/api/v1/users/",
+            headers={"Authorization": f"Bearer {admin_token}"},
+            json={
+                "username": "secondary-admin",
+                "email": "secondary-admin@example.test",
+                "password": "securepass123",
+                "role": "admin",
+                "name": "Secondary Admin",
+            },
+        )
+        self.assertEqual(create_response.status_code, 200)
+
+        secondary_login = self.client.post(
+            "/api/v1/auth/login",
+            json={"username": "secondary-admin", "password": "securepass123"},
+        )
+        secondary_token = secondary_login.json()["access_token"]
+        deactivate_response = self.client.patch(
+            "/api/v1/users/1/status",
+            headers={"Authorization": f"Bearer {secondary_token}"},
+            json={"status": "inactive"},
+        )
+        self.assertEqual(deactivate_response.status_code, 200)
+
+        self_response = self.client.patch(
+            f"/api/v1/users/{create_response.json()['id']}/status",
+            headers={"Authorization": f"Bearer {secondary_token}"},
+            json={"status": "inactive"},
+        )
+        self.assertEqual(self_response.status_code, 403)
 
 
 if __name__ == "__main__":

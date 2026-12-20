@@ -30,6 +30,17 @@ class RegistrationTests(unittest.TestCase):
             self.assertEqual(result["username"], unique_username)
             self.assertEqual(result["role"], "cashier")
 
+    def test_public_registration_cannot_request_admin_role(self) -> None:
+        with next(get_db()) as db:
+            payload = UserCreateRequest(
+                username="publicadmin",
+                email="publicadmin@casino.local",
+                password="securepass123",
+                role="admin",
+            )
+            with self.assertRaisesRegex(ValueError, "solo las puede crear"):
+                register_user(payload, db)
+
 
 if __name__ == "__main__":
     unittest.main()
