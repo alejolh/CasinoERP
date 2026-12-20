@@ -62,7 +62,7 @@ def cashier_summary(
 def create_promoter(
     payload: CreatePromoterRequest,
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(require_roles("cashier"))],
+    user: Annotated[User, Depends(require_roles("admin"))],
 ) -> dict[str, Any]:
     try:
         return ops.create_promoter(db, user, payload)
@@ -198,6 +198,7 @@ def list_business_days(
             .filter(Shift.business_day_id == day.id)
             .all()
         )
+        all_shifts = db.query(Shift).filter(Shift.business_day_id == day.id).all()
         total_bases = sum(c.total_bases for c in closings)
         total_awards = sum(c.total_awards for c in closings)
         total_vales = sum(1 for c in closings if c.vale)
@@ -207,7 +208,12 @@ def list_business_days(
                 "date": day.day_date.isoformat(),
                 "status": day.status,
                 "cashBalance": ops.get_cash_balance(db, day),
-                "totalShifts": len(closings),
+                "totalShifts": len(all_shifts),
+                "closedShifts": len(closings),
+                "openShifts": sum(1 for shift in all_shifts if shift.status == "open"),
+                "notStartedShifts": sum(
+                    1 for shift in all_shifts if shift.status == "not_started"
+                ),
                 "totalBases": total_bases,
                 "totalAwards": total_awards,
                 "totalVales": total_vales,
@@ -225,7 +231,12 @@ def get_business_day_detail(
     """Detalle completo de un día operativo (admin only)."""
     from datetime import date as DateType
 
-    from app.domains.operations.models import BusinessDay, DoorkeeperLog, KitchenCount
+    from app.domains.operations.models import (
+        BusinessDay,
+        DoorkeeperLog,
+        KitchenCount,
+        Shift,
+    )
 
     try:
         parsed_date = DateType.fromisoformat(day_date)
@@ -239,6 +250,7 @@ def get_business_day_detail(
         raise HTTPException(status_code=404, detail="Día no encontrado")
 
     turnos = ops.list_turnos_for_day(db, day.id)
+    all_shifts = db.query(Shift).filter(Shift.business_day_id == day.id).all()
 
     door_logs = (
         db.query(DoorkeeperLog).filter(DoorkeeperLog.business_day_id == day.id).all()
@@ -253,6 +265,12 @@ def get_business_day_detail(
         "id": day.id,
         "date": day.day_date.isoformat(),
         "status": day.status,
+        "shiftCounts": {
+            "closed": len(turnos),
+            "open": sum(1 for shift in all_shifts if shift.status == "open"),
+            "notStarted": sum(1 for shift in all_shifts if shift.status == "not_started"),
+            "total": len(all_shifts),
+        },
         "cashBalance": ops.get_cash_balance(db, day),
         "shifts": turnos,
         "doorkeeperMaxCount": max_count,

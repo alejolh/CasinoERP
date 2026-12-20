@@ -10,12 +10,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from app.domains.auth.security import decode_access_token
 from app.domains.auth.service import authenticate
 from app.domains.operations import service as ops
+from app.domains.operations.models import Shift
 from app.domains.operations.schemas import (
     CloseShiftRequest,
     CreatePromoterRequest,
     DeliverBaseRequest,
     RegisterAwardRequest,
     RegisterBonusRequest,
+    StartPromoterShiftRequest,
     ValePayload,
 )
 from app.infrastructure.database import get_db, reset_db_for_tests
@@ -50,6 +52,19 @@ class OperationsFlowTests(unittest.TestCase):
     def setUp(self) -> None:
         reset_db_for_tests()
 
+    def test_cashier_shift_records_start_time_when_created(self) -> None:
+        with next(get_db()) as db:
+            cashier = ops.get_actor(db, "cashier")
+            ops.get_cashier_state(db, cashier)
+
+            shift = (
+                db.query(Shift)
+                .filter(Shift.user_id == cashier.id, Shift.role == "cashier")
+                .one()
+            )
+
+            self.assertIsNotNone(shift.started_at)
+
     def test_base_award_close_keeps_cash_consistent(self) -> None:
         with next(get_db()) as db:
             cashier = ops.get_actor(db, "cashier")
@@ -64,6 +79,15 @@ class OperationsFlowTests(unittest.TestCase):
                 CreatePromoterRequest(name="Promotor Test", username="promotest", password="promoter123"),
             )
             shift_id = created["id"]
+            from app.domains.users.repository import UserRepository
+
+            promotest = UserRepository(db).get_by_username("promotest")
+            assert promotest is not None
+            ops.start_promoter_shift(
+                db,
+                promotest,
+                StartPromoterShiftRequest(schedule_label="08:00-16:00"),
+            )
 
             state = ops.deliver_base(
                 db,
@@ -76,10 +100,6 @@ class OperationsFlowTests(unittest.TestCase):
             self.assertEqual(state["cashBalance"], opening - 100000 - 5000)
 
             # Promotor registra premio y cierra
-            from app.domains.users.repository import UserRepository
-
-            promotest = UserRepository(db).get_by_username("promotest")
-            assert promotest is not None
             ops.register_award(db, promotest, RegisterAwardRequest(machine=1, amount=25000))
             closed = ops.close_shift(
                 db,
@@ -110,6 +130,15 @@ class OperationsFlowTests(unittest.TestCase):
                     password="promoter123",
                 ),
             )
+            from app.domains.users.repository import UserRepository
+
+            promoter = UserRepository(db).get_by_username("promotorcuadre")
+            assert promoter is not None
+            ops.start_promoter_shift(
+                db,
+                promoter,
+                StartPromoterShiftRequest(schedule_label="08:30-16:00"),
+            )
             ops.deliver_base(
                 db,
                 cashier,
@@ -120,10 +149,6 @@ class OperationsFlowTests(unittest.TestCase):
                 ),
             )
 
-            from app.domains.users.repository import UserRepository
-
-            promoter = UserRepository(db).get_by_username("promotorcuadre")
-            assert promoter is not None
             ops.register_award(
                 db, promoter, RegisterAwardRequest(machine=3, amount=25000)
             )
@@ -151,6 +176,65 @@ class OperationsFlowTests(unittest.TestCase):
                 closing["vale"]["closingSignature"],
                 "data:image/png;base64,closing",
             )
+
+    def test_puchitos_are_rounded_and_accumulated_per_award(self) -> None:
+        with next(get_db()) as db:
+            cashier = ops.get_actor(db, "cashier")
+            created = ops.create_promoter(
+                db,
+                cashier,
+                CreatePromoterRequest(
+                    name="Promotor Monedas",
+                    username="promotormonedas",
+                    password="promoter123",
+                ),
+            )
+            from app.domains.users.repository import UserRepository
+
+            promoter = UserRepository(db).get_by_username("promotormonedas")
+            assert promoter is not None
+            ops.start_promoter_shift(
+                db,
+                promoter,
+                StartPromoterShiftRequest(schedule_label="Fuera de horario"),
+            )
+            ops.deliver_base(
+                db,
+                cashier,
+                DeliverBaseRequest(
+                    promoter_shift_id=created["id"],
+                    amount=100000,
+                    signature="base",
+                ),
+            )
+            state = ops.register_award(
+                db, promoter, RegisterAwardRequest(machine=1, amount=20200)
+            )
+            state = ops.register_award(
+                db, promoter, RegisterAwardRequest(machine=2, amount=40090)
+            )
+            awards = state["promoter"]["awards"]
+            self.assertEqual([award["paidAmount"] for award in awards], [20000, 40000])
+            self.assertEqual([award["retainedAmount"] for award in awards], [200, 90])
+
+            closed = ops.close_shift(
+                db,
+                promoter,
+                CloseShiftRequest(
+                    delivered_amount=39710,
+                    difference=0,
+                    closing_signature="signature",
+                ),
+            )
+            self.assertEqual(closed["promoter"]["closing"]["expectedAmount"], 39710)
+            self.assertEqual(closed["promoter"]["status"], "closed")
+
+    def test_promoter_state_does_not_start_a_turn_implicitly(self) -> None:
+        with next(get_db()) as db:
+            promoter = ops.get_actor(db, "promoter")
+            state = ops.get_my_promoter_state(db, promoter)
+            self.assertEqual(state["promoter"]["status"], "not_started")
+            self.assertEqual(state["promoter"]["startedAt"], "")
 
 
 if __name__ == "__main__":

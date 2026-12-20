@@ -37,6 +37,7 @@ import {
 import { apiRequest } from "../services/api";
 import { getStoredSession } from "../services/auth";
 import { ThemeToggle } from "../components/ThemeToggle";
+import { toast } from "sonner";
 import { formatCOP } from "../utils/currency";
 import {
   fetchAdminMonitor,
@@ -44,6 +45,8 @@ import {
   fetchMachineReadings,
   fetchInventory,
   createUser,
+  updateUser,
+  deleteUser,
   setUserStatus,
 } from "../services/operations";
 import type {
@@ -63,6 +66,17 @@ type Section =
   | "reportes"
   | "solicitudes"
   | "historial";
+
+function formatBusinessDate(date: string): string {
+  const parsed = new Date(`${date}T12:00:00Z`);
+  return parsed.toLocaleDateString("es-CO", {
+    timeZone: "UTC",
+    weekday: "long",
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+  });
+}
 
 interface Usuario {
   id: number;
@@ -138,7 +152,7 @@ export default function AdminDashboard() {
   ];
 
   return (
-    <div className="min-h-screen bg-black overflow-hidden flex">
+    <div className="h-dvh min-h-dvh min-w-0 max-w-[100vw] bg-black overflow-hidden flex">
       {/* Modal de Detalle de Turno - Renderizado al nivel más alto */}
       {selectedTurno && (
         <TurnoDetailModal
@@ -169,7 +183,7 @@ export default function AdminDashboard() {
 
       {/* Sidebar */}
       <aside
-        className={`fixed lg:relative z-50 lg:z-30 h-full transition-all duration-300 backdrop-blur-2xl bg-black/95 lg:bg-black/60 border-r border-cyan-500/20 ${
+        className={`fixed lg:relative z-50 lg:z-30 h-dvh lg:h-full shrink-0 transition-all duration-300 backdrop-blur-2xl bg-black/95 lg:bg-black/60 border-r border-cyan-500/20 pt-[env(safe-area-inset-top)] ${
           sidebarOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
         } w-64 lg:w-auto ${sidebarOpen ? "lg:w-64" : "lg:w-20"}`}
       >
@@ -251,9 +265,9 @@ export default function AdminDashboard() {
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 relative z-10 overflow-auto">
+      <main className="relative z-10 h-dvh min-w-0 flex-1 overflow-x-hidden overflow-y-auto">
         {/* Header */}
-        <header className="sticky top-0 z-20 backdrop-blur-2xl bg-black/60 border-b border-cyan-500/20">
+        <header className="sticky top-0 z-20 pt-[env(safe-area-inset-top)] backdrop-blur-2xl bg-black/60 border-b border-cyan-500/20">
           <div className="px-4 lg:px-6 py-4">
             <div className="flex items-center justify-between gap-4">
               {/* Mobile Hamburger */}
@@ -292,7 +306,7 @@ export default function AdminDashboard() {
         </header>
 
         {/* Content Area */}
-        <div className="p-6">
+        <div className="min-w-0 max-w-full p-3 sm:p-4 lg:p-6">
           {currentSection === "monitor" && <MonitorSection />}
           {currentSection === "turnos" && (
             <TurnosSection onViewDetail={setSelectedTurno} />
@@ -413,8 +427,8 @@ function MonitorSection() {
           <p className="text-3xl font-bold text-emerald-400 font-mono">
             {formatCOP(monitor.cashBalance)}
           </p>
-          <p className="text-emerald-400/60 text-sm mt-2">
-            Día: {monitor.date}
+          <p className="mt-2 text-sm capitalize text-emerald-300/70">
+            Jornada del {formatBusinessDate(monitor.date)}
           </p>
         </div>
 
@@ -473,7 +487,14 @@ function MonitorSection() {
                     </div>
                     <div>
                       <p className="text-cyan-100">{promoter.name}</p>
-                      <p className="text-cyan-400/60 text-sm">Promotor</p>
+                      <p className="text-cyan-400/60 text-sm">
+                        Promotor · {promoter.scheduleLabel || "Horario sin indicar"}
+                      </p>
+                      <p className="text-cyan-400/50 text-xs">
+                        {promoter.startedAt
+                          ? `Inicio real: ${promoter.startedAt}`
+                          : `Fecha operativa: ${formatBusinessDate(monitor.date)}`}
+                      </p>
                     </div>
                   </div>
                   <div className="flex items-center gap-4">
@@ -505,6 +526,9 @@ function TurnosSection({
 }) {
   const [turnos, setTurnos] = useState<TurnoDetail[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [searchTerm, setSearchTerm] = useState("");
+  const [roleFilter, setRoleFilter] = useState("all");
+  const [dateFilter, setDateFilter] = useState("");
 
   useEffect(() => {
     (async () => {
@@ -541,6 +565,13 @@ function TurnosSection({
     })();
   }, []);
 
+  const filteredTurnos = turnos.filter(
+    (turno) =>
+      turno.user.toLowerCase().includes(searchTerm.trim().toLowerCase()) &&
+      (roleFilter === "all" || turno.role === roleFilter) &&
+      (!dateFilter || turno.date === dateFilter),
+  );
+
   if (loadError) {
     return (
       <div className="p-4 bg-red-900/40 text-red-100 rounded-xl border border-red-500/30">
@@ -554,21 +585,30 @@ function TurnosSection({
       {/* Filters */}
       <div className="relative backdrop-blur-xl bg-gradient-to-br from-black/50 via-cyan-950/20 to-black/50 border border-cyan-400/20 rounded-xl p-5">
         <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-cyan-400/40 to-transparent" />
-        <div className="flex items-center gap-4">
+        <div className="flex min-w-0 flex-wrap items-center gap-3">
           <Filter className="w-5 h-5 text-cyan-400" />
           <input
             type="text"
             placeholder="Buscar por usuario..."
-            className="flex-1 px-4 py-2 bg-black/60 border border-cyan-400/30 rounded-lg text-white placeholder:text-gray-500 focus:outline-none focus:border-cyan-400/60"
+            value={searchTerm}
+            onChange={(event) => setSearchTerm(event.target.value)}
+            className="min-w-0 w-full flex-1 px-4 py-2 bg-black/60 border border-cyan-400/30 rounded-lg text-white placeholder:text-gray-500 focus:outline-none focus:border-cyan-400/60 sm:w-auto"
           />
-          <select className="px-4 py-2 bg-black/60 border border-cyan-400/30 rounded-lg text-white focus:outline-none focus:border-cyan-400/60">
-            <option>Todos los roles</option>
-            <option>Cajera</option>
-            <option>Promotor</option>
+          <select
+            value={roleFilter}
+            onChange={(event) => setRoleFilter(event.target.value)}
+            className="min-w-0 flex-1 px-4 py-2 bg-black/60 border border-cyan-400/30 rounded-lg text-white focus:outline-none focus:border-cyan-400/60 sm:flex-none"
+          >
+            <option value="all">Todos los roles</option>
+            <option value="cashier">Cajera</option>
+            <option value="promoter">Promotor</option>
+            <option value="jefe-de-sala">Jefe de sala</option>
           </select>
           <input
             type="date"
-            className="px-4 py-2 bg-black/60 border border-cyan-400/30 rounded-lg text-white focus:outline-none focus:border-cyan-400/60"
+            value={dateFilter}
+            onChange={(event) => setDateFilter(event.target.value)}
+            className="min-w-0 w-full flex-1 px-4 py-2 bg-black/60 border border-cyan-400/30 rounded-lg text-white focus:outline-none focus:border-cyan-400/60 sm:w-auto"
           />
         </div>
       </div>
@@ -609,9 +649,9 @@ function TurnosSection({
               </tr>
             </thead>
             <tbody>
-              {turnos.map((turno, i) => (
+              {filteredTurnos.map((turno) => (
                 <tr
-                  key={i}
+                  key={turno.id}
                   className="border-b border-cyan-400/10 hover:bg-cyan-400/5"
                 >
                   <td className="px-4 py-3 text-cyan-100">{turno.user}</td>
@@ -647,22 +687,28 @@ function TurnosSection({
                       >
                         <Eye className="w-4 h-4 text-cyan-400" />
                       </button>
-                      <button className="p-2 bg-yellow-600/20 hover:bg-yellow-600/40 border border-yellow-400/30 rounded-lg transition-all">
-                        <RotateCcw className="w-4 h-4 text-yellow-400" />
-                      </button>
                     </div>
                   </td>
                 </tr>
               ))}
+              {filteredTurnos.length === 0 && (
+                <tr>
+                  <td colSpan={8} className="p-8 text-center text-sm text-cyan-200/60">
+                    {turnos.length === 0
+                      ? "Todavía no hay turnos cerrados."
+                      : "No hay turnos que coincidan con los filtros."}
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
 
         {/* Mobile Cards */}
         <div className="lg:hidden p-3 space-y-3">
-          {turnos.map((turno, i) => (
+          {filteredTurnos.map((turno) => (
             <div
-              key={i}
+              key={turno.id}
               className="bg-black/40 p-4 rounded-lg border border-cyan-400/20"
             >
               <div className="flex items-start justify-between mb-3">
@@ -712,12 +758,16 @@ function TurnosSection({
                   <Eye className="w-4 h-4" />
                   Ver Detalle
                 </button>
-                <button className="px-4 py-2 bg-yellow-600/20 hover:bg-yellow-600/40 border border-yellow-400/30 rounded-lg transition-all">
-                  <RotateCcw className="w-4 h-4 text-yellow-400" />
-                </button>
               </div>
             </div>
           ))}
+          {filteredTurnos.length === 0 && (
+            <p className="rounded-lg border border-cyan-400/10 bg-black/30 p-6 text-center text-sm text-cyan-200/60">
+              {turnos.length === 0
+                ? "Todavía no hay turnos cerrados."
+                : "No hay turnos que coincidan con los filtros."}
+            </p>
+          )}
         </div>
       </div>
     </div>
@@ -748,7 +798,9 @@ function TurnoDetailModal({
               </h2>
               <p className="text-cyan-300/60 text-sm">
                 <span className="text-cyan-200 font-medium">{turno.user}</span>{" "}
-                • {turno.role} • {turno.date} • {turno.start} - {turno.end}
+                • {turno.role} • {turno.date} • {turno.scheduleLabel || "Horario no registrado"}
+                <br />
+                Inicio real: {turno.start} • Fin: {turno.end}
               </p>
             </div>
             <button
@@ -768,7 +820,7 @@ function TurnoDetailModal({
               <DollarSign className="w-5 h-5 text-cyan-400" />
               Resumen Financiero
             </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 lg:gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6 gap-3 lg:gap-4">
               <div className="backdrop-blur-xl bg-gradient-to-br from-emerald-600/20 via-emerald-900/10 to-black/40 p-5 rounded-xl border border-emerald-400/30">
                 <p className="text-emerald-300/70 text-sm mb-2 uppercase tracking-wide">
                   Total Bases Recibidas
@@ -779,10 +831,26 @@ function TurnoDetailModal({
               </div>
               <div className="backdrop-blur-xl bg-gradient-to-br from-purple-600/20 via-purple-900/10 to-black/40 p-5 rounded-xl border border-purple-400/30">
                 <p className="text-purple-300/70 text-sm mb-2 uppercase tracking-wide">
-                  Total Premios Pagados
+                  Total premios registrados
                 </p>
                 <p className="text-3xl text-purple-400 font-mono font-bold">
                   {formatCOP(turno.totalAwards)}
+                </p>
+              </div>
+              <div className="backdrop-blur-xl bg-gradient-to-br from-indigo-600/20 via-indigo-900/10 to-black/40 p-5 rounded-xl border border-indigo-400/30">
+                <p className="text-indigo-300/70 text-sm mb-2 uppercase tracking-wide">
+                  Efectivo entregado a clientes
+                </p>
+                <p className="text-2xl text-indigo-300 font-mono font-bold">
+                  {formatCOP(turno.paidAwards ?? turno.awards.reduce((sum, award) => sum + (award.paidAmount ?? Math.floor(award.amount / 1000) * 1000), 0))}
+                </p>
+              </div>
+              <div className="backdrop-blur-xl bg-gradient-to-br from-amber-600/20 via-amber-900/10 to-black/40 p-5 rounded-xl border border-amber-400/30">
+                <p className="text-amber-300/70 text-sm mb-2 uppercase tracking-wide">
+                  Puchitos para el promotor
+                </p>
+                <p className="text-2xl text-amber-300 font-mono font-bold">
+                  {formatCOP(turno.retainedAmount ?? turno.awards.reduce((sum, award) => sum + (award.retainedAmount ?? award.amount - Math.floor(award.amount / 1000) * 1000), 0))}
                 </p>
               </div>
               <div className="backdrop-blur-xl bg-gradient-to-br from-blue-600/20 via-blue-900/10 to-black/40 p-5 rounded-xl border border-blue-400/30">
@@ -838,7 +906,7 @@ function TurnoDetailModal({
                 Bases Recibidas ({turno.bases.length})
               </h3>
               <div className="backdrop-blur-xl bg-black/60 rounded-xl border border-emerald-400/20 overflow-hidden">
-                <div className="max-h-64 overflow-y-auto">
+                <div className="max-h-64 overflow-x-auto overflow-y-auto">
                   <table className="w-full">
                     <thead className="bg-emerald-600/10 sticky top-0">
                       <tr className="border-b border-emerald-400/20">
@@ -896,7 +964,7 @@ function TurnoDetailModal({
                 Premios Pagados ({turno.awards.length})
               </h3>
               <div className="backdrop-blur-xl bg-black/60 rounded-xl border border-purple-400/20 overflow-hidden">
-                <div className="max-h-64 overflow-y-auto">
+                <div className="max-h-64 overflow-x-auto overflow-y-auto">
                   <table className="w-full">
                     <thead className="bg-purple-600/10 sticky top-0">
                       <tr className="border-b border-purple-400/20">
@@ -1406,6 +1474,7 @@ function ContadoresSection() {
 // Usuarios y Roles - CON GESTIÓN COMPLETA
 function UsuariosSection() {
   const [showAddUser, setShowAddUser] = useState(false);
+  const [editingUser, setEditingUser] = useState<Usuario | null>(null);
   const [usuarios, setUsuarios] = useState<Usuario[]>([]);
   const [usersError, setUsersError] = useState<string | null>(null);
   const currentUsername = getStoredSession()?.username;
@@ -1448,15 +1517,18 @@ function UsuariosSection() {
         ),
       );
       setUsersError(null);
+      toast.success(`Cuenta ${action === "activar" ? "activada" : "desactivada"}`, {
+        description: user.name,
+      });
     } catch (err) {
-      setUsersError(
-        err instanceof Error ? err.message : "No se pudo actualizar el usuario",
-      );
+      toast.error("No se pudo actualizar la cuenta", {
+        description: err instanceof Error ? err.message : "Intenta de nuevo.",
+      });
     }
   };
 
   const handleAddUser = async (user: NewUserForm) => {
-    const created = await createUser(user);
+    const created = await createUser({ ...user, password: user.password ?? "" });
     setUsuarios((current) => [
       ...current,
       {
@@ -1468,6 +1540,43 @@ function UsuariosSection() {
         status: created.status,
       },
     ]);
+    toast.success("Usuario creado correctamente");
+  };
+
+  const handleUpdateUser = async (user: NewUserForm) => {
+    if (!editingUser) return;
+    const updated = await updateUser(editingUser.id, user);
+    setUsuarios((current) =>
+        current.map((item) =>
+          item.id === updated.id
+            ? {
+                ...item,
+                name: updated.name,
+                username: updated.username,
+                email: updated.email,
+                role: updated.role,
+              }
+            : item,
+        ),
+    );
+    setEditingUser(null);
+    toast.success("Cuenta modificada correctamente");
+  };
+
+  const handleDeleteUser = async (user: Usuario) => {
+    if (!window.confirm(`¿Eliminar la cuenta de ${user.name}?`)) return;
+    try {
+        await deleteUser(user.id);
+        setUsuarios((current) => current.filter((item) => item.id !== user.id));
+        toast.success("Cuenta eliminada", { description: user.name });
+    } catch (err) {
+        toast.error("No se pudo eliminar la cuenta", {
+          description:
+            err instanceof Error
+              ? err.message
+              : "Si tiene historial, desactívala para conservar sus registros.",
+        });
+    }
   };
 
   const filteredUsers = usuarios.filter(
@@ -1557,11 +1666,28 @@ function UsuariosSection() {
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   <button
+                    type="button"
+                    aria-label={`Modificar cuenta ${user.username}`}
+                    onClick={() => setEditingUser(user)}
+                    className="flex h-10 w-10 items-center justify-center rounded-lg border border-cyan-400/30 text-cyan-200 hover:bg-cyan-600/20"
+                  >
+                    <Edit2 className="h-4 w-4" />
+                  </button>
+                  <button
                     onClick={() => void handleSetUserStatus(user)}
                     disabled={user.username === currentUsername && user.status === "active"}
                     className="min-h-10 rounded-lg border border-cyan-400/30 px-3 text-xs text-cyan-200 hover:bg-cyan-600/30 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     {user.status === "active" ? "Desactivar" : "Activar"}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Eliminar cuenta ${user.username}`}
+                    onClick={() => void handleDeleteUser(user)}
+                    disabled={user.username === currentUsername}
+                    className="flex h-10 w-10 items-center justify-center rounded-lg border border-red-400/30 text-red-300 hover:bg-red-600/20 disabled:opacity-40"
+                  >
+                    <Trash2 className="h-4 w-4" />
                   </button>
                 </div>
               </div>
@@ -1578,6 +1704,13 @@ function UsuariosSection() {
             await handleAddUser(user);
             setShowAddUser(false);
           }}
+        />
+      )}
+      {editingUser && (
+        <AddUserModal
+          initialUser={editingUser}
+          onClose={() => setEditingUser(null)}
+          onAdd={handleUpdateUser}
         />
       )}
     </div>
@@ -1673,23 +1806,26 @@ type NewUserForm = {
   username: string;
   name: string;
   email: string;
-  password: string;
+  password?: string;
   role: string;
 };
 
 function AddUserModal({
   onClose,
   onAdd,
+  initialUser,
 }: {
   onClose: () => void;
   onAdd: (user: NewUserForm) => Promise<void>;
+  initialUser?: Usuario;
 }) {
+  const isEditing = Boolean(initialUser);
   const [formData, setFormData] = useState({
-    username: "",
-    name: "",
-    email: "",
+    username: initialUser?.username ?? "",
+    name: initialUser?.name ?? "",
+    email: initialUser?.email ?? "",
     password: "",
-    role: "cashier",
+    role: initialUser?.role ?? "cashier",
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1715,7 +1851,9 @@ function AddUserModal({
 
         <div className="p-4 sm:p-6 border-b border-cyan-400/20">
           <div className="flex items-center justify-between">
-            <h2 className="text-xl text-cyan-100">Agregar Usuario</h2>
+            <h2 className="text-xl text-cyan-100">
+              {isEditing ? "Modificar Usuario" : "Agregar Usuario"}
+            </h2>
             <button
               onClick={onClose}
               className="w-8 h-8 bg-red-600/20 hover:bg-red-600/40 border border-red-400/30 rounded-lg flex items-center justify-center transition-all"
@@ -1783,7 +1921,8 @@ function AddUserModal({
                 setFormData({ ...formData, password: e.target.value })
               }
               className="w-full px-4 py-3 bg-black/60 border border-cyan-400/30 rounded-lg text-white focus:outline-none focus:border-cyan-400/60"
-              required
+              required={!isEditing}
+              placeholder={isEditing ? "Dejar vacío para conservarla" : ""}
             />
           </div>
           <div>
@@ -1824,12 +1963,19 @@ function AddUserModal({
               !formData.username.trim() ||
               !formData.name.trim() ||
               !formData.email.trim() ||
-              formData.password.length < 8
+              (!isEditing && formData.password.length < 8) ||
+              (isEditing && formData.password !== "" && formData.password.length < 8)
             }
             className="flex-1 px-4 py-3 bg-emerald-600/80 hover:bg-emerald-600 disabled:bg-gray-600/40 text-white rounded-lg transition-all flex items-center justify-center gap-2"
           >
             <UserPlus className="w-5 h-5" />
-            {isSubmitting ? "Creando..." : "Crear Usuario"}
+            {isSubmitting
+              ? isEditing
+                ? "Guardando..."
+                : "Creando..."
+              : isEditing
+                ? "Guardar cambios"
+                : "Crear Usuario"}
           </button>
         </div>
       </div>
@@ -2351,6 +2497,9 @@ interface BusinessDaySummary {
   status: "open" | "closed";
   cashBalance: number;
   totalShifts: number;
+  closedShifts: number;
+  openShifts: number;
+  notStartedShifts: number;
   totalBases: number;
   totalAwards: number;
   totalVales: number;
@@ -2360,6 +2509,12 @@ interface BusinessDayDetail {
   id: number;
   date: string;
   status: string;
+  shiftCounts: {
+    closed: number;
+    open: number;
+    notStarted: number;
+    total: number;
+  };
   cashBalance: number;
   shifts: TurnoDetail[];
   doorkeeperMaxCount: number;
@@ -2473,13 +2628,13 @@ function HistorialSection() {
                       : "bg-yellow-600/20 border-yellow-400/30 text-yellow-300"
                   }`}
                 >
-                  {detail.status === "closed" ? "Cerrado" : "Abierto"}
+                  {detail.status === "closed" ? "Día cerrado" : "Sin cierre diario"}
                 </span>
               </div>
             </div>
 
             {/* Cards de resumen */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-4 gap-4">
               {[
                 {
                   label: "Saldo final",
@@ -2495,8 +2650,20 @@ function HistorialSection() {
                 },
                 {
                   label: "Turnos cerrados",
-                  value: `${detail.shifts.length}`,
+                  value: `${detail.shiftCounts.closed}`,
                   color: "purple",
+                  icon: Clock,
+                },
+                {
+                  label: "Turnos todavía abiertos",
+                  value: `${detail.shiftCounts.open}`,
+                  color: "yellow",
+                  icon: Activity,
+                },
+                {
+                  label: "Turnos sin iniciar",
+                  value: `${detail.shiftCounts.notStarted}`,
+                  color: "cyan",
                   icon: Clock,
                 },
               ].map((card, i) => (
@@ -2745,6 +2912,10 @@ function HistorialSection() {
 
   return (
     <div className="space-y-6">
+      <div className="rounded-xl border border-cyan-400/20 bg-cyan-950/30 p-4 text-sm leading-relaxed text-cyan-100/80">
+        <strong className="text-cyan-100">“Sin cierre diario”</strong>{" "}
+        significa que no se registró un cierre general de caja. No indica que el promotor siga conectado: cada turno se abre y se cierra por separado. Los registros históricos se conservan; no se cierran automáticamente.
+      </div>
       <div className="relative backdrop-blur-xl bg-gradient-to-br from-black/50 via-cyan-950/20 to-black/50 border border-cyan-400/20 rounded-xl overflow-hidden">
         <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-cyan-400/40 to-transparent" />
 
@@ -2808,14 +2979,16 @@ function HistorialSection() {
                           ) : (
                             <Activity className="w-3 h-3" />
                           )}
-                          {day.status === "closed" ? "Cerrado" : "Abierto"}
+                          {day.status === "closed" ? "Cerrado" : "Sin cierre diario"}
                         </span>
                       </td>
                       <td className="px-4 py-3 text-right text-emerald-300 font-mono">
                         {formatCOP(day.cashBalance)}
                       </td>
                       <td className="px-4 py-3 text-right text-cyan-200">
-                        {day.totalShifts}
+                        {day.closedShifts} cerrados · {day.openShifts} abiertos
+                        {day.notStartedShifts > 0 &&
+                          ` · ${day.notStartedShifts} sin iniciar`}
                       </td>
                       <td className="px-4 py-3 text-right text-cyan-200 font-mono">
                         {formatCOP(day.totalBases)}
@@ -2859,7 +3032,7 @@ function HistorialSection() {
                           : "bg-yellow-600/20 border-yellow-400/30 text-yellow-300"
                       }`}
                     >
-                      {day.status === "closed" ? "Cerrado" : "Abierto"}
+                      {day.status === "closed" ? "Cerrado" : "Sin cierre diario"}
                     </span>
                   </div>
                   <div className="space-y-2 text-sm mb-3">
@@ -2871,7 +3044,11 @@ function HistorialSection() {
                     </div>
                     <div className="flex justify-between">
                       <span className="text-cyan-400/60">Turnos:</span>
-                      <span className="text-cyan-200">{day.totalShifts}</span>
+                      <span className="text-right text-cyan-200">
+                        {day.closedShifts} cerrados · {day.openShifts} abiertos
+                        {day.notStartedShifts > 0 &&
+                          ` · ${day.notStartedShifts} sin iniciar`}
+                      </span>
                     </div>
                     <div className="flex justify-between">
                       <span className="text-cyan-400/60">Bases:</span>

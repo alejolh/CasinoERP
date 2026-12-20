@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router';
-import { DollarSign, Clock, Users, Box, Gift, Calculator, Wallet, ArrowDownToLine, ArrowUpFromLine, LogOut, TrendingUp, Package, Award, FileText, Coins, ArrowRight, Plus, Eye, Trash2, Edit2, X, Check, ShoppingCart, CheckCircle, AlertCircle } from 'lucide-react';
+import { DollarSign, Clock, Users, Box, Gift, Calculator, Wallet, ArrowDownToLine, ArrowUpFromLine, LogOut, TrendingUp, Package, Award, FileText, Coins, ArrowRight, Plus, Eye, X, ShoppingCart, CheckCircle, AlertCircle } from 'lucide-react';
 import PromoterFullDetailModal from '../components/PromoterFullDetailModal';
 import PromoterClosingDetailModal from '../components/PromoterClosingDetailModal';
 import ClosingReportPreview from '../components/ClosingReportPreview';
@@ -9,10 +9,8 @@ import RegisterBonusModal from '../components/RegisterBonusModal';
 import { formatCOP } from '../utils/currency';
 import {
   fetchCashierState,
-  createPromoter,
   deliverBase,
   registerBonus,
-  renamePromoter,
   addAwardToPromoter,
   fetchSales,
   createSale,
@@ -75,29 +73,17 @@ export default function CashierDashboard() {
     unitPrice: 0
   });
 
-  const [newPromoterName, setNewPromoterName] = useState('');
   const [selectedPromoter, setSelectedPromoter] = useState<Promoter | null>(null);
   const [selectedClosedPromoter, setSelectedClosedPromoter] = useState<Promoter | null>(null);
   const [showReportPreview, setShowReportPreview] = useState(false);
   const [showDeliverBaseModal, setShowDeliverBaseModal] = useState(false);
   const [showRegisterBonusModal, setShowRegisterBonusModal] = useState(false);
-  const [editingPromoterId, setEditingPromoterId] = useState<number | null>(null);
-  const [editingName, setEditingName] = useState('');
   const [showAddAwardModal, setShowAddAwardModal] = useState(false);
   const [selectedPromoterForAward, setSelectedPromoterForAward] = useState<number | null>(null);
   const [newAward, setNewAward] = useState({ time: '', machine: '', amount: '' });
-
-  const handleCreatePromoter = async () => {
-    if (!newPromoterName.trim()) return;
-    try {
-      setApiError(null);
-      await createPromoter(newPromoterName.trim());
-      await reloadCashier();
-      setNewPromoterName('');
-    } catch (err) {
-      setApiError(err instanceof Error ? err.message : 'No se pudo crear el promotor');
-    }
-  };
+  const promotersWithStartedShifts = promoters.filter(
+    (promoter) => !promoter.status || promoter.status === 'open',
+  );
 
   const handleDeliverBase = async (promoterId: number, amount: number, signature: string) => {
     try {
@@ -118,25 +104,6 @@ export default function CashierDashboard() {
       setPromoters(state.promoters);
     } catch (err) {
       setApiError(err instanceof Error ? err.message : 'No se pudo registrar el bono');
-    }
-  };
-
-  const handleDeletePromoter = (promoterId: number) => {
-    if (confirm('No se pueden eliminar promotores con historial. Los turnos cerrados quedan registrados de forma permanente.')) {
-      setApiError('Por seguridad de auditoría, los promotores/turnos no se eliminan. Contacta al administrador si necesitas anular un registro.');
-      void promoterId;
-    }
-  };
-
-  const handleEditPromoter = async (promoterId: number, newName: string) => {
-    try {
-      setApiError(null);
-      const state = await renamePromoter(promoterId, newName);
-      setPromoters(state.promoters);
-      setEditingPromoterId(null);
-      setEditingName('');
-    } catch (err) {
-      setApiError(err instanceof Error ? err.message : 'No se pudo renombrar el promotor');
     }
   };
 
@@ -331,7 +298,8 @@ export default function CashierDashboard() {
               <div className="space-y-4">
                 <button
                   onClick={() => setShowDeliverBaseModal(true)}
-                  className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-gradient-to-r from-emerald-600/80 to-emerald-700/80 hover:from-emerald-600 hover:to-emerald-700 text-white rounded-lg shadow-lg transition-all"
+                  disabled={promotersWithStartedShifts.length === 0}
+                  className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-gradient-to-r from-emerald-600/80 to-emerald-700/80 hover:from-emerald-600 hover:to-emerald-700 disabled:from-gray-700/50 disabled:to-gray-800/50 disabled:cursor-not-allowed text-white rounded-lg shadow-lg transition-all"
                 >
                   <ArrowUpFromLine className="w-5 h-5" />
                   <span className="tracking-wide">Entregar Nueva Base</span>
@@ -339,12 +307,12 @@ export default function CashierDashboard() {
 
                 {/* Active promoters */}
                 <div className="bg-black/30 rounded-lg p-4 border border-emerald-400/10">
-                  <p className="text-emerald-200/60 text-xs mb-3 uppercase tracking-wider">Promotores Activos</p>
+                  <p className="text-emerald-200/60 text-xs mb-3 uppercase tracking-wider">Turnos del día</p>
                   <div className="space-y-3 max-h-[400px] overflow-y-auto">
                     {promoters.map((promoter) => {
                       const totalBases = promoter.bases.reduce((sum, base) => sum + base.amount, 0);
                       const totalAwards = promoter.awards.reduce((sum, award) => sum + award.amount, 0);
-                      const shouldReturn = totalBases - totalAwards;
+                      const isShiftOpen = !promoter.status || promoter.status === 'open';
 
                       // Determine closing status
                       let closingStatus = null;
@@ -367,6 +335,11 @@ export default function CashierDashboard() {
                               <p className="text-emerald-300/50 text-xs">
                                 {promoter.bases.length} bases • {promoter.awards.length} premios
                               </p>
+                              {!isShiftOpen && (
+                                <p className="text-amber-300 text-xs mt-1">
+                                  {promoter.status === 'not_started' ? 'Pendiente de inicio' : 'Turno cerrado'}
+                                </p>
+                              )}
                             </div>
                             <div className="text-right">
                               <p className="text-emerald-400 font-mono text-sm">{formatCOP(totalBases)}</p>
@@ -854,92 +827,42 @@ export default function CashierDashboard() {
                 {/* Right column: Promoters management */}
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
-                    <h3 className="text-fuchsia-200/70 text-sm uppercase tracking-wider">Gestión de Promotores</h3>
-                  </div>
-
-                  {/* Create new promoter */}
-                  <div className="bg-black/40 p-4 rounded-lg border border-fuchsia-400/20">
-                    <p className="text-fuchsia-300/60 text-xs mb-3 uppercase tracking-wider">Crear Nuevo Promotor</p>
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        placeholder="Nombre del promotor"
-                        value={newPromoterName}
-                        onChange={(e) => setNewPromoterName(e.target.value)}
-                        className="flex-1 px-3 py-2 bg-black/60 border border-fuchsia-400/20 rounded-lg text-white placeholder:text-gray-500 text-sm focus:outline-none focus:border-fuchsia-400/50 transition-all"
-                      />
-                      <button
-                        onClick={handleCreatePromoter}
-                        className="px-4 py-2 bg-fuchsia-600/80 hover:bg-fuchsia-600 text-white rounded-lg transition-all flex items-center gap-2"
-                      >
-                        <Plus className="w-4 h-4" />
-                        Crear
-                      </button>
-                    </div>
+                    <h3 className="text-fuchsia-200/70 text-sm uppercase tracking-wider">Turnos de Promotores</h3>
                   </div>
 
                   {/* Promoters list */}
                   <div className="bg-black/30 rounded-lg p-4 border border-fuchsia-400/10 max-h-[300px] overflow-y-auto">
-                    <p className="text-fuchsia-300/60 text-xs mb-3 uppercase tracking-wider">Promotores Activos</p>
+                    <p className="text-fuchsia-300/60 text-xs mb-3 uppercase tracking-wider">Turnos del día</p>
                     {promoters.map((promoter) => {
                       const totalBases = promoter.bases.reduce((sum, base) => sum + base.amount, 0);
                       const totalAwards = promoter.awards.reduce((sum, award) => sum + award.amount, 0);
                       const shouldReturn = totalBases - totalAwards;
-                      const isEditing = editingPromoterId === promoter.id;
+                      const isShiftOpen = !promoter.status || promoter.status === 'open';
 
                       return (
                         <div key={promoter.id} className="mb-3 p-3 bg-black/40 rounded-lg border border-fuchsia-400/10 hover:border-fuchsia-400/30 transition-all">
                           <div className="flex items-center justify-between mb-2">
-                            {isEditing ? (
-                              <div className="flex items-center gap-2 flex-1">
-                                <input
-                                  type="text"
-                                  value={editingName}
-                                  onChange={(e) => setEditingName(e.target.value)}
-                                  className="flex-1 px-2 py-1 bg-black/60 border border-fuchsia-400/30 rounded text-white text-sm focus:outline-none focus:border-fuchsia-400/60"
-                                />
-                                <button
-                                  onClick={() => handleEditPromoter(promoter.id, editingName)}
-                                  className="p-1 bg-emerald-600/20 hover:bg-emerald-600/40 border border-emerald-400/30 rounded transition-all"
-                                >
-                                  <Check className="w-4 h-4 text-emerald-400" />
-                                </button>
-                                <button
-                                  onClick={() => {
-                                    setEditingPromoterId(null);
-                                    setEditingName('');
-                                  }}
-                                  className="p-1 bg-red-600/20 hover:bg-red-600/40 border border-red-400/30 rounded transition-all"
-                                >
-                                  <X className="w-4 h-4 text-red-400" />
-                                </button>
-                              </div>
-                            ) : (
+                            <div>
                               <p className="text-white font-medium">{promoter.name}</p>
-                            )}
-
-                            {!isEditing && (
-                              <div className="flex items-center gap-1">
-                                <button
-                                  onClick={() => {
-                                    setEditingPromoterId(promoter.id);
-                                    setEditingName(promoter.name);
-                                  }}
-                                  className="p-1 bg-purple-600/20 hover:bg-purple-600/40 border border-purple-400/30 rounded transition-all"
-                                  title="Editar nombre"
-                                >
-                                  <Edit2 className="w-3 h-3 text-purple-400" />
-                                </button>
-                                <button
+                              {!isShiftOpen && (
+                                <p className="text-amber-300 text-xs mt-1">
+                                  {promoter.status === 'not_started' ? 'Pendiente de inicio' : 'Turno cerrado'}
+                                </p>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-1">
+                                {isShiftOpen && (
+                                  <button
                                   onClick={() => {
                                     setSelectedPromoterForAward(promoter.id);
                                     setShowAddAwardModal(true);
                                   }}
                                   className="p-1 bg-emerald-600/20 hover:bg-emerald-600/40 border border-emerald-400/30 rounded transition-all"
                                   title="Agregar premio"
-                                >
+                                  >
                                   <Plus className="w-3 h-3 text-emerald-400" />
-                                </button>
+                                  </button>
+                                )}
                                 <button
                                   onClick={() => setSelectedPromoter(promoter)}
                                   className="flex items-center gap-1 px-2 py-1 bg-fuchsia-600/20 hover:bg-fuchsia-600/40 border border-fuchsia-400/30 rounded text-fuchsia-300 text-xs transition-all"
@@ -947,15 +870,7 @@ export default function CashierDashboard() {
                                   <Eye className="w-3 h-3" />
                                   Ver
                                 </button>
-                                <button
-                                  onClick={() => handleDeletePromoter(promoter.id)}
-                                  className="p-1 bg-red-600/20 hover:bg-red-600/40 border border-red-400/30 rounded transition-all"
-                                  title="Eliminar promotor"
-                                >
-                                  <Trash2 className="w-3 h-3 text-red-400" />
-                                </button>
-                              </div>
-                            )}
+                            </div>
                           </div>
 
                           <div className="grid grid-cols-2 gap-2 text-sm">
@@ -1037,7 +952,7 @@ export default function CashierDashboard() {
 
       {showDeliverBaseModal && (
         <DeliverBaseModal
-          promoters={promoters.map(p => ({ id: p.id, name: p.name }))}
+          promoters={promotersWithStartedShifts.map(p => ({ id: p.id, name: p.name }))}
           onClose={() => setShowDeliverBaseModal(false)}
           onDeliver={handleDeliverBase}
         />

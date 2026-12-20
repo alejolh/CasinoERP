@@ -3,6 +3,7 @@ from datetime import date, datetime
 from app.infrastructure.database import Base
 from sqlalchemy import (
     JSON,
+    Boolean,
     Column,
     Date,
     DateTime,
@@ -44,8 +45,9 @@ class Shift(Base):
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
     role = Column(String(50), nullable=False)
     status = Column(String(20), nullable=False, default="open")  # open | closed
-    started_at = Column(DateTime, nullable=False, default=utcnow)
+    started_at = Column(DateTime, nullable=True)
     ended_at = Column(DateTime, nullable=True)
+    schedule_label = Column(String(50), nullable=False, default="")
     display_name = Column(String(255), nullable=False, default="")
 
     business_day = relationship("BusinessDay", back_populates="shifts")
@@ -82,6 +84,7 @@ class Award(Base):
     created_at = Column(DateTime, nullable=False, default=utcnow)
     time_label = Column(String(20), nullable=False, default="")
     created_by_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    paper_checked = Column(Boolean, nullable=False, default=False)
 
     shift = relationship("Shift", back_populates="awards")
 

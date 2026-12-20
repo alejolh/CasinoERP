@@ -15,7 +15,11 @@ import {
   Edit2,
   Activity,
   X,
+  CalendarClock,
+  ClipboardCheck,
+  ListChecks,
 } from "lucide-react";
+import { toast } from "sonner";
 import RegisterAwardModal from "../components/RegisterAwardModal";
 import CloseShiftModal from "../components/CloseShiftModal";
 import AddBaseModal from "../components/AddBaseModal";
@@ -25,9 +29,12 @@ import {
   registerPromoterAward,
   registerPromoterBase,
   closePromoterShift,
+  startPromoterShift,
+  setAwardPaperCheck,
   saveMachineReading,
   type Base,
   type Award,
+  type Promoter,
   type MachineCounter,
   type Vale,
 } from "../services/operations";
@@ -50,7 +57,7 @@ export default function PromoterDashboard() {
   }, [session, navigate]);
 
   const [promoterName, setPromoterName] = useState(session?.name || "Promotor");
-  const [shiftStart] = useState(new Date());
+  const [promoterShift, setPromoterShift] = useState<Promoter | null>(null);
   const [elapsedTime, setElapsedTime] = useState("00:00:00");
   const [apiError, setApiError] = useState<string | null>(null);
 
@@ -68,9 +75,11 @@ export default function PromoterDashboard() {
   const [showRegisterAwardModal, setShowRegisterAwardModal] = useState(false);
   const [showCloseShiftModal, setShowCloseShiftModal] = useState(false);
   const [showAddBaseModal, setShowAddBaseModal] = useState(false);
+  const [showPaperAwards, setShowPaperAwards] = useState(false);
   const [editingAward, setEditingAward] = useState<Award | null>(null);
   const [editingBase, setEditingBase] = useState<Base | null>(null);
   const [manualCashAmount, setManualCashAmount] = useState("");
+  const [selectedSchedule, setSelectedSchedule] = useState("08:00-16:00");
 
   // Machine counters
   const [machineCounters, setMachineCounters] = useState<MachineCounter[]>([]);
@@ -84,6 +93,7 @@ export default function PromoterDashboard() {
     state: Awaited<ReturnType<typeof fetchPromoterState>>,
   ) => {
     setPromoterName(state.promoter.name);
+    setPromoterShift(state.promoter);
     setBases(state.promoter.bases);
     setAwards(state.promoter.awards);
     setMachineCounters(state.machineCounters);
@@ -113,11 +123,17 @@ export default function PromoterDashboard() {
     };
   }, [session]);
 
-  // Timer
+  // El turno se cronometra desde la hora guardada por el servidor, no desde el login.
   useEffect(() => {
+    if (promoterShift?.status !== "open" || !promoterShift.startedAt) {
+      setElapsedTime("00:00:00");
+      return;
+    }
+
+    const [day, time] = promoterShift.startedAt.split(" ");
+    const start = new Date(`${day}T${time}:00-05:00`);
     const interval = setInterval(() => {
-      const now = new Date();
-      const diff = now.getTime() - shiftStart.getTime();
+      const diff = Math.max(0, Date.now() - start.getTime());
       const hours = Math.floor(diff / 3600000);
       const minutes = Math.floor((diff % 3600000) / 60000);
       const seconds = Math.floor((diff % 60000) / 1000);
@@ -126,14 +142,23 @@ export default function PromoterDashboard() {
       );
     }, 1000);
     return () => clearInterval(interval);
-  }, [shiftStart]);
+  }, [promoterShift?.startedAt, promoterShift?.status]);
 
   // Cálculos
   const totalBases = bases.reduce((sum, base) => sum + base.amount, 0);
   const totalAwards = awards.reduce((sum, award) => sum + award.amount, 0);
-  const expectedMoney = totalBases - totalAwards;
+  const paidAwards = awards.reduce(
+    (sum, award) => sum + (award.paidAmount ?? Math.floor(award.amount / 1000) * 1000),
+    0,
+  );
+  const retainedAmount = awards.reduce(
+    (sum, award) => sum + (award.retainedAmount ?? award.amount - Math.floor(award.amount / 1000) * 1000),
+    0,
+  );
+  const cashInBag = totalBases - paidAwards;
+  const expectedMoney = cashInBag - retainedAmount;
   const manualCash = parseFloat(manualCashAmount) || 0;
-  const cashDifference = manualCashAmount ? manualCash - expectedMoney : 0;
+  const cashDifference = manualCashAmount ? manualCash - cashInBag : 0;
   const isCashBalanced = manualCashAmount ? Math.abs(cashDifference) < 1 : true;
   const isPositive = expectedMoney >= 0;
 
@@ -267,8 +292,35 @@ export default function PromoterDashboard() {
     }
   };
 
+  const handleStartShift = async () => {
+    try {
+      setApiError(null);
+      applyPromoterState(await startPromoterShift(selectedSchedule));
+      toast.success("Turno iniciado", {
+        description: `Horario programado: ${selectedSchedule.replace("-", "–")}`,
+      });
+    } catch (err) {
+      setApiError(
+        err instanceof Error ? err.message : "No se pudo iniciar el turno",
+      );
+    }
+  };
+
+  const handlePaperCheck = async (awardId: number, checked: boolean) => {
+    try {
+      setApiError(null);
+      applyPromoterState(await setAwardPaperCheck(awardId, checked));
+    } catch (err) {
+      setApiError(
+        err instanceof Error ? err.message : "No se pudo guardar la marca",
+      );
+    }
+  };
+
+  const isShiftOpen = promoterShift?.status === "open";
+
   return (
-    <div className="min-h-screen w-full overflow-x-hidden bg-black">
+    <div className="min-h-dvh w-full min-w-0 overflow-x-hidden bg-black">
       {/* Animated background */}
       <div className="fixed inset-0 bg-gradient-to-br from-purple-950 via-black to-blue-950">
         <div className="absolute top-0 left-1/4 w-96 h-96 bg-purple-600/10 rounded-full blur-3xl animate-pulse" />
@@ -283,7 +335,7 @@ export default function PromoterDashboard() {
       </div>
 
       {/* Header */}
-      <header className="sticky top-0 z-50 w-full backdrop-blur-2xl bg-black/90 border-b border-purple-500/20">
+      <header className="sticky top-0 z-50 w-full pt-[env(safe-area-inset-top)] backdrop-blur-2xl bg-black/90 border-b border-purple-500/20">
         {apiError && (
           <div className="px-3 sm:px-6 py-2 bg-red-900/80 text-red-100 text-sm border-b border-red-500/40 flex justify-between gap-4">
             <span>{apiError}</span>
@@ -329,18 +381,23 @@ export default function PromoterDashboard() {
               <AwardIcon className="mr-2 inline h-4 w-4 text-purple-400" />
               {promoterName}
             </div>
-            <div className="flex shrink-0 items-center gap-2 rounded-lg border border-blue-400/20 bg-blue-600/10 px-3 py-2 text-sm font-mono text-blue-100">
-              <Clock className="h-4 w-4 text-blue-400" />
-              {elapsedTime}
+            <div className="flex min-w-0 items-center gap-1 rounded-lg border border-blue-400/20 bg-blue-600/10 px-2 py-2 text-xs text-blue-100 sm:gap-2 sm:px-3 sm:text-sm">
+              <CalendarClock className="h-4 w-4 shrink-0 text-blue-400" />
+              <span className="truncate">
+                {isShiftOpen
+                  ? `${promoterShift?.date || ""} · ${promoterShift?.scheduleLabel || "Fuera de horario"}`
+                  : "Turno sin iniciar"}
+              </span>
+              {isShiftOpen && <span className="shrink-0 font-mono">{elapsedTime}</span>}
             </div>
           </div>
         </div>
 
         <nav
           aria-label="Acciones rápidas del promotor"
-          className={`grid ${userRole === "jefe-de-sala" ? "grid-cols-4" : "grid-cols-3"} gap-2 px-3 pb-3 sm:px-6`}
+          className={`grid ${isShiftOpen && userRole === "jefe-de-sala" ? "grid-cols-5" : "grid-cols-4"} gap-2 px-3 pb-3 sm:px-6`}
         >
-          <button
+          {isShiftOpen && <button
             type="button"
             onClick={() => {
               setEditingBase(null);
@@ -350,8 +407,8 @@ export default function PromoterDashboard() {
           >
             <Plus className="h-5 w-5" />
             <span className="text-xs font-medium">Base</span>
-          </button>
-          <button
+          </button>}
+          {isShiftOpen && <button
             type="button"
             onClick={() => {
               setEditingAward(null);
@@ -361,8 +418,18 @@ export default function PromoterDashboard() {
           >
             <AwardIcon className="h-5 w-5" />
             <span className="text-xs font-medium">Premio</span>
-          </button>
-          {userRole === "jefe-de-sala" && (
+          </button>}
+          {awards.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowPaperAwards(true)}
+              className="flex min-h-16 min-w-0 flex-col items-center justify-center gap-1 rounded-xl border border-amber-400/30 bg-amber-600/15 px-1 text-amber-200 transition-colors hover:bg-amber-600/30"
+            >
+              <ListChecks className="h-5 w-5" />
+              <span className="text-center text-[11px] font-medium leading-tight">Pasar premios</span>
+            </button>
+          )}
+          {isShiftOpen && userRole === "jefe-de-sala" && (
             <button
               type="button"
               onClick={() => {
@@ -375,19 +442,78 @@ export default function PromoterDashboard() {
               <span className="text-xs font-medium">Contadores</span>
             </button>
           )}
-          <button
+          {isShiftOpen && <button
             type="button"
             onClick={() => setShowCloseShiftModal(true)}
             className="flex min-h-16 flex-col items-center justify-center gap-1 rounded-xl border border-fuchsia-400/30 bg-fuchsia-600/15 px-2 text-fuchsia-200 transition-colors hover:bg-fuchsia-600/30"
           >
             <FileCheck className="h-5 w-5" />
             <span className="text-xs font-medium">Cerrar turno</span>
-          </button>
+          </button>}
         </nav>
       </header>
 
       {/* Main Content */}
-      <main className="relative z-10 mx-auto w-full min-w-0 max-w-[1600px] px-3 py-4 sm:p-6">
+      <main className="relative z-10 mx-auto w-full min-w-0 max-w-[1600px] px-3 py-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:p-6">
+        {!isShiftOpen ? (
+          <section className="mx-auto max-w-xl rounded-2xl border border-cyan-400/20 bg-black/50 p-5 shadow-xl sm:p-7">
+            <div className="mb-5 flex items-center gap-3">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-cyan-400/30 bg-cyan-600/20">
+                <CalendarClock className="h-6 w-6 text-cyan-300" />
+              </div>
+              <div>
+                <h2 className="text-xl text-cyan-100">Iniciar turno</h2>
+                <p className="text-sm text-cyan-300/60">
+                  El turno continúa aunque cierres sesión.
+                </p>
+              </div>
+            </div>
+            <label htmlFor="promoter-schedule" className="mb-2 block text-sm text-cyan-200">
+              Horario asignado
+            </label>
+            <select
+              id="promoter-schedule"
+              value={selectedSchedule}
+              onChange={(event) => setSelectedSchedule(event.target.value)}
+              className="mb-4 min-h-12 w-full rounded-lg border border-cyan-400/30 bg-black/60 px-3 text-white"
+            >
+              {[
+                "08:00-16:00",
+                "08:30-16:00",
+                "16:00-23:00",
+                "09:30-21:30",
+                "16:00-00:00",
+                "13:00-20:30",
+                "Fuera de horario",
+              ].map((schedule) => (
+                <option key={schedule} value={schedule}>
+                  {schedule.replace("-", "–")}
+                </option>
+              ))}
+            </select>
+            <p className="mb-4 text-xs leading-relaxed text-cyan-300/60">
+              Se guardarán por separado este horario y la hora real en que inicias. Cerrar sesión no cierra el turno.
+            </p>
+            <button
+              type="button"
+              onClick={() => void handleStartShift()}
+              className="flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-cyan-700 px-4 font-semibold text-white hover:bg-cyan-600"
+            >
+              <CalendarClock className="h-5 w-5" />
+              Iniciar turno ahora
+            </button>
+            {awards.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowPaperAwards(true)}
+                className="mt-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-amber-400/30 text-amber-200"
+              >
+                <ListChecks className="h-4 w-4" />
+                Continuar pasando premios a la hoja
+              </button>
+            )}
+          </section>
+        ) : (
         <div className="grid min-w-0 grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-2">
           {/* BLOQUE 1: Mis Bases Recibidas */}
           <div className="relative backdrop-blur-xl bg-gradient-to-br from-black/50 via-emerald-950/20 to-black/50 border border-emerald-400/20 rounded-2xl overflow-hidden shadow-xl">
@@ -634,7 +760,7 @@ export default function PromoterDashboard() {
               <div className="bg-gradient-to-r from-purple-600/20 to-purple-700/20 p-4 rounded-lg border border-purple-400/30">
                 <div className="flex items-center justify-between">
                   <span className="text-purple-300/80 text-sm">
-                    Total de premios pagados:
+                    Total de premios registrados:
                   </span>
                   <span className="text-2xl text-purple-400 font-mono font-bold">
                     {formatCOP(totalAwards)}
@@ -679,16 +805,24 @@ export default function PromoterDashboard() {
                   </div>
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-blue-300/60 text-sm">
-                      🎁 Dinero entregado (premios)
+                      🎁 Efectivo entregado a clientes
                     </span>
                     <span className="text-blue-400 font-mono text-lg">
-                      - {formatCOP(totalAwards)}
+                      - {formatCOP(paidAwards)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-amber-300/70 text-sm">
+                      🪙 Puchitos que debes separar para ti
+                    </span>
+                    <span className="text-amber-300 font-mono text-lg">
+                      - {formatCOP(retainedAmount)}
                     </span>
                   </div>
                   <div className="h-px bg-blue-400/20 my-3" />
                   <div className="flex items-center justify-between">
                     <span className="text-blue-300/80 font-medium">
-                      = Deberías tener
+                      = Debes entregar después de separar puchitos
                     </span>
                     <span
                       className={`text-3xl font-mono font-bold ${isPositive ? "text-blue-400" : "text-red-400"}`}
@@ -704,7 +838,7 @@ export default function PromoterDashboard() {
                     👝 ¿Cuánto dinero tienes REALMENTE en tu canguro?
                   </label>
                   <p className="text-blue-400/60 text-xs mb-3">
-                    Cuenta todo el dinero físico que tienes y escríbelo aquí
+                    Cuenta todo el efectivo, incluidos los puchitos. El cuadre los separa automáticamente.
                   </p>
                   <input
                     type="number"
@@ -855,10 +989,19 @@ export default function PromoterDashboard() {
 
                   <div className="flex items-center justify-between p-3 bg-purple-600/10 rounded border border-purple-400/20">
                     <span className="text-purple-300/80">
-                      🎁 Premios que pagué
+                      🎁 Efectivo entregado a clientes
                     </span>
                     <span className="text-purple-400 font-mono text-lg">
-                      {formatCOP(totalAwards)}
+                      {formatCOP(paidAwards)}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between p-3 bg-amber-600/10 rounded border border-amber-400/20">
+                    <span className="text-amber-200/80">
+                      🪙 Puchitos para el promotor (separar)
+                    </span>
+                    <span className="text-amber-300 font-mono text-lg">
+                      {formatCOP(retainedAmount)}
                     </span>
                   </div>
 
@@ -866,7 +1009,7 @@ export default function PromoterDashboard() {
 
                   <div className="flex items-center justify-between p-4 bg-gradient-to-r from-fuchsia-600/20 to-fuchsia-700/20 rounded-lg border border-fuchsia-400/30">
                     <span className="text-fuchsia-300 font-medium">
-                      ↩️ Debo devolver a la cajera
+                      ↩️ Entregar a la cajera después de separar puchitos
                     </span>
                     <span className="text-3xl text-fuchsia-400 font-mono font-bold">
                       {formatCOP(expectedMoney)}
@@ -1132,6 +1275,7 @@ export default function PromoterDashboard() {
             </div>
           )}
         </div>
+        )}
       </main>
 
       {/* Modales */}
@@ -1150,6 +1294,8 @@ export default function PromoterDashboard() {
         <CloseShiftModal
           totalBases={totalBases}
           totalAwards={totalAwards}
+          paidAwards={paidAwards}
+          retainedAmount={retainedAmount}
           shouldReturn={expectedMoney}
           onConfirmClosing={handleConfirmClosing}
           onClose={() => setShowCloseShiftModal(false)}
@@ -1178,6 +1324,123 @@ export default function PromoterDashboard() {
           editingCounter={editingCounter}
         />
       )}
+      {showPaperAwards && (
+        <AwardPaperListModal
+          awards={awards}
+          onClose={() => setShowPaperAwards(false)}
+          onToggle={handlePaperCheck}
+        />
+      )}
+    </div>
+  );
+}
+
+function AwardPaperListModal({
+  awards,
+  onClose,
+  onToggle,
+}: {
+  awards: Award[];
+  onClose: () => void;
+  onToggle: (awardId: number, checked: boolean) => Promise<void>;
+}) {
+  const copiedCount = awards.filter((award) => award.paperChecked).length;
+
+  return (
+    <div className="fixed inset-0 z-[100] flex items-end justify-center bg-black/80 p-0 backdrop-blur-sm sm:items-center sm:p-4">
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="paper-awards-title"
+        className="flex max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom))] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl border border-amber-400/30 bg-zinc-950 sm:rounded-2xl"
+      >
+        <header className="flex items-start justify-between gap-3 border-b border-amber-400/20 p-4 sm:p-5">
+          <div className="min-w-0">
+            <h2 id="paper-awards-title" className="text-xl text-amber-100">
+              Pasar premios a la hoja física
+            </h2>
+            <p className="mt-1 text-sm text-amber-200/60">
+              Hora · # máquina · valor registrado
+            </p>
+            <p className="mt-2 text-xs text-amber-300">
+              {copiedCount} de {awards.length} pasados a la hoja
+            </p>
+          </div>
+          <button
+            type="button"
+            aria-label="Cerrar lista de premios"
+            onClick={onClose}
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-amber-400/20 text-amber-200"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </header>
+        <div className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-5">
+          {awards.length === 0 ? (
+            <p className="rounded-xl border border-amber-400/15 p-5 text-center text-sm text-amber-100/60">
+              Todavía no hay premios registrados en este turno.
+            </p>
+          ) : (
+            <ol className="space-y-2">
+              {awards.map((award, index) => {
+                const checked = Boolean(award.paperChecked);
+                return (
+                  <li
+                    key={award.id}
+                    className={`grid grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-3 rounded-xl border p-3 ${
+                      checked
+                        ? "border-emerald-400/30 bg-emerald-950/30"
+                        : "border-amber-400/20 bg-black/50"
+                    }`}
+                  >
+                    <span className="text-xs text-white/40">
+                      {index + 1}.
+                    </span>
+                    <div className="grid min-w-0 grid-cols-3 gap-2">
+                      <div>
+                        <p className="text-[10px] uppercase text-white/45">Hora</p>
+                        <p className="font-mono text-sm text-white">{award.time}</p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] uppercase text-white/45">Máquina</p>
+                        <p className="font-mono text-sm text-white">#{award.machine}</p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] uppercase text-white/45">Valor</p>
+                        <p className="truncate font-mono text-sm text-amber-200">
+                          {formatCOP(award.amount)}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      aria-label={checked ? "Marcar premio como pendiente" : "Marcar premio pasado a la hoja"}
+                      aria-pressed={checked}
+                      onClick={() => void onToggle(award.id, !checked)}
+                      className={`flex h-11 w-11 items-center justify-center rounded-lg border ${
+                        checked
+                          ? "border-emerald-400/40 bg-emerald-600/20 text-emerald-300"
+                          : "border-amber-400/30 bg-amber-600/10 text-amber-200"
+                      }`}
+                    >
+                      <ClipboardCheck className="h-5 w-5" />
+                    </button>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+        </div>
+        <footer className="border-t border-amber-400/20 p-3 pb-[calc(.75rem+env(safe-area-inset-bottom))] sm:p-4">
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-11 w-full rounded-lg bg-amber-700 font-medium text-white hover:bg-amber-600"
+          >
+            Listo
+          </button>
+        </footer>
+      </section>
     </div>
   );
 }

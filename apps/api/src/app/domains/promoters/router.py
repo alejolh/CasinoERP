@@ -7,6 +7,8 @@ from app.domains.operations.schemas import (
     MachineReadingRequest,
     ManualBaseRequest,
     RegisterAwardRequest,
+    AwardPaperCheckRequest,
+    StartPromoterShiftRequest,
 )
 from app.domains.users.models import User
 from app.infrastructure.database import get_db
@@ -22,6 +24,18 @@ def promoter_state(
     user: Annotated[User, Depends(require_roles("promoter", "jefe-de-sala"))],
 ) -> dict[str, Any]:
     return ops.get_my_promoter_state(db, user)
+
+
+@router.post("/start")
+def start_promoter_shift(
+    payload: StartPromoterShiftRequest,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(require_roles("promoter", "jefe-de-sala"))],
+) -> dict[str, Any]:
+    try:
+        return ops.start_promoter_shift(db, user, payload)
+    except ops.OperationsError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get("/summary")
@@ -49,6 +63,19 @@ def register_award(
         return ops.register_award(db, user, payload)
     except ops.OperationsError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.patch("/awards/{award_id}/paper-check")
+def update_paper_check(
+    award_id: int,
+    payload: AwardPaperCheckRequest,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(require_roles("promoter", "jefe-de-sala"))],
+) -> dict[str, Any]:
+    try:
+        return ops.set_award_paper_checked(db, user, award_id, payload)
+    except ops.OperationsError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 @router.post("/bases")

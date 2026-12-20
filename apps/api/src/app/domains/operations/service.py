@@ -20,6 +20,7 @@ from app.domains.operations.models import (
     Vale,
 )
 from app.domains.operations.schemas import (
+    AwardPaperCheckRequest,
     CloseShiftRequest,
     CreatePromoterRequest,
     DeliverBaseRequest,
@@ -32,6 +33,8 @@ from app.domains.operations.schemas import (
     RegisterBonusRequest,
     RenamePromoterRequest,
     SaleRequest,
+    StartPromoterShiftRequest,
+    business_datetime_label,
     business_today,
     time_now_label,
 )
@@ -166,6 +169,7 @@ def get_or_create_shift(
             user_id=user.id,
             role=shift_role,
             status="open",
+            started_at=datetime.utcnow(),
             display_name=user.name or user.username,
         )
         db.add(shift)
@@ -202,7 +206,7 @@ def _serialize_closing(closing: ShiftClosing | None) -> dict[str, Any] | None:
         "deliveredAmount": closing.delivered_amount,
         "expectedAmount": closing.expected_amount,
         "difference": closing.difference,
-        "closedAt": closing.time_label,
+        "closedAt": business_datetime_label(closing.closed_at),
         "vale": _serialize_vale(closing.vale),
     }
 
@@ -224,6 +228,9 @@ def serialize_promoter_shift(shift: Shift) -> dict[str, Any]:
             "time": a.time_label,
             "machine": a.machine_no,
             "amount": a.amount,
+            "paidAmount": int(a.amount // 1000) * 1000,
+            "retainedAmount": a.amount - int(a.amount // 1000) * 1000,
+            "paperChecked": bool(a.paper_checked),
         }
         for a in sorted(shift.awards, key=lambda x: x.id)
     ]
@@ -234,6 +241,10 @@ def serialize_promoter_shift(shift: Shift) -> dict[str, Any]:
         "name": shift.display_name or (shift.user.name if shift.user else ""),
         "role": shift.role,
         "status": shift.status,
+        "date": shift.business_day.day_date.isoformat() if shift.business_day else "",
+        "startedAt": business_datetime_label(shift.started_at),
+        "endedAt": business_datetime_label(shift.ended_at),
+        "scheduleLabel": shift.schedule_label or "",
         "bases": bases,
         "awards": awards,
         "closing": _serialize_closing(shift.closing),
@@ -291,7 +302,17 @@ def create_promoter(
         role="promoter",
         name=payload.name.strip(),
     )
-    shift = get_or_create_shift(db, day=day, user=user, role="promoter")
+    shift = Shift(
+        business_day_id=day.id,
+        user_id=user.id,
+        role="promoter",
+        status="not_started",
+        started_at=None,
+        schedule_label="",
+        display_name=user.name or user.username,
+    )
+    db.add(shift)
+    db.flush()
     _audit(
         db,
         actor=actor,
@@ -301,7 +322,6 @@ def create_promoter(
         payload={"shift_id": shift.id},
     )
     db.commit()
-    db.refresh(shift)
     shift = (
         db.query(Shift)
         .options(
@@ -331,11 +351,31 @@ def _resolve_promoter_shift(
     elif payload.promoter_user_id:
         user = UserRepository(db).get_by_id(payload.promoter_user_id)
         if user:
-            shift = get_or_create_shift(db, day=day, user=user, role="promoter")
+            shift = (
+                db.query(Shift)
+                .filter(
+                    Shift.business_day_id == day.id,
+                    Shift.user_id == user.id,
+                    Shift.role == "promoter",
+                    Shift.status == "open",
+                )
+                .order_by(Shift.id.desc())
+                .first()
+            )
     elif payload.promoter_username:
         user = UserRepository(db).get_by_username(payload.promoter_username)
         if user:
-            shift = get_or_create_shift(db, day=day, user=user, role="promoter")
+            shift = (
+                db.query(Shift)
+                .filter(
+                    Shift.business_day_id == day.id,
+                    Shift.user_id == user.id,
+                    Shift.role == "promoter",
+                    Shift.status == "open",
+                )
+                .order_by(Shift.id.desc())
+                .first()
+            )
     if shift is None:
         raise OperationsError("promotor no encontrado")
     if shift.status != "open":
@@ -431,10 +471,50 @@ def rename_promoter(
 
 
 def get_my_promoter_state(db: Session, actor: User) -> dict[str, Any]:
-    day = get_or_create_business_day(db, actor)
     role = actor.role if actor.role in {"promoter", "jefe-de-sala"} else "promoter"
-    shift = get_or_create_shift(db, day=day, user=actor, role=role)
+    open_shift = (
+        db.query(Shift)
+        .filter(
+            Shift.user_id == actor.id,
+            Shift.role == role,
+            Shift.status == "open",
+        )
+        .order_by(Shift.id.desc())
+        .first()
+    )
+    day = open_shift.business_day if open_shift else get_or_create_business_day(db, actor)
+    shift = open_shift or (
+        db.query(Shift)
+        .filter(
+            Shift.business_day_id == day.id,
+            Shift.user_id == actor.id,
+            Shift.role == role,
+        )
+        .order_by(Shift.id.desc())
+        .first()
+    )
     db.commit()
+    if shift is None:
+        return {
+            "businessDayId": day.id,
+            "date": day.day_date.isoformat(),
+            "promoter": {
+                "id": 0,
+                "userId": actor.id,
+                "username": actor.username,
+                "name": actor.name or actor.username,
+                "role": role,
+                "status": "not_started",
+                "date": day.day_date.isoformat(),
+                "startedAt": "",
+                "endedAt": "",
+                "scheduleLabel": "",
+                "bases": [],
+                "awards": [],
+                "closing": None,
+            },
+            "machineCounters": [],
+        }
     shift = (
         db.query(Shift)
         .options(
@@ -446,6 +526,7 @@ def get_my_promoter_state(db: Session, actor: User) -> dict[str, Any]:
         .filter(Shift.id == shift.id)
         .one()
     )
+    day = shift.business_day
     readings = (
         db.query(MachineReading)
         .filter(MachineReading.business_day_id == day.id)
@@ -470,14 +551,95 @@ def get_my_promoter_state(db: Session, actor: User) -> dict[str, Any]:
     }
 
 
+def start_promoter_shift(
+    db: Session, actor: User, payload: StartPromoterShiftRequest
+) -> dict[str, Any]:
+    role = actor.role if actor.role in {"promoter", "jefe-de-sala"} else "promoter"
+    open_shift = (
+        db.query(Shift)
+        .filter(Shift.user_id == actor.id, Shift.role == role, Shift.status == "open")
+        .order_by(Shift.id.desc())
+        .first()
+    )
+    if open_shift is not None:
+        raise OperationsError("ya tienes un turno abierto")
+
+    day = get_or_create_business_day(db, actor)
+    shift = (
+        db.query(Shift)
+        .filter(
+            Shift.business_day_id == day.id,
+            Shift.user_id == actor.id,
+            Shift.role == role,
+            Shift.status == "not_started",
+        )
+        .order_by(Shift.id.desc())
+        .first()
+    )
+    if shift is None:
+        shift = Shift(
+            business_day_id=day.id,
+            user_id=actor.id,
+            role=role,
+            display_name=actor.name or actor.username,
+        )
+        db.add(shift)
+
+    shift.status = "open"
+    shift.started_at = datetime.utcnow()
+    shift.schedule_label = payload.schedule_label
+    _audit(
+        db,
+        actor=actor,
+        action="shift.open",
+        entity="shift",
+        entity_id=shift.id,
+        payload={"schedule": payload.schedule_label},
+    )
+    db.commit()
+    return get_my_promoter_state(db, actor)
+
+
+def set_award_paper_checked(
+    db: Session, actor: User, award_id: int, payload: AwardPaperCheckRequest
+) -> dict[str, Any]:
+    award = (
+        db.query(Award)
+        .join(Shift, Shift.id == Award.shift_id)
+        .filter(Award.id == award_id, Shift.user_id == actor.id)
+        .first()
+    )
+    if award is None:
+        raise OperationsError("premio no encontrado")
+    award.paper_checked = payload.checked
+    _audit(
+        db,
+        actor=actor,
+        action="award.paper_check",
+        entity="award",
+        entity_id=award.id,
+        payload={"checked": payload.checked},
+    )
+    db.commit()
+    return get_my_promoter_state(db, actor)
+
+
 def register_award(
     db: Session, actor: User, payload: RegisterAwardRequest
 ) -> dict[str, Any]:
-    day = get_or_create_business_day(db, actor)
     role = actor.role if actor.role in {"promoter", "jefe-de-sala"} else "promoter"
-    shift = get_or_create_shift(db, day=day, user=actor, role=role)
-    if shift.status != "open":
-        raise OperationsError("turno cerrado")
+    shift = (
+        db.query(Shift)
+        .filter(
+            Shift.user_id == actor.id,
+            Shift.role == role,
+            Shift.status == "open",
+        )
+        .order_by(Shift.id.desc())
+        .first()
+    )
+    if shift is None:
+        raise OperationsError("inicia un turno antes de registrar premios")
 
     if payload.award_id:
         award = (
@@ -491,6 +653,7 @@ def register_award(
         award.amount = payload.amount
         if payload.time:
             award.time_label = payload.time
+        award.paper_checked = False
         _audit(
             db, actor=actor, action="award.update", entity="award", entity_id=award.id
         )
@@ -515,11 +678,19 @@ def register_award(
 def register_manual_base(
     db: Session, actor: User, payload: ManualBaseRequest
 ) -> dict[str, Any]:
-    day = get_or_create_business_day(db, actor)
     role = actor.role if actor.role in {"promoter", "jefe-de-sala"} else "promoter"
-    shift = get_or_create_shift(db, day=day, user=actor, role=role)
-    if shift.status != "open":
-        raise OperationsError("turno cerrado")
+    shift = (
+        db.query(Shift)
+        .filter(
+            Shift.user_id == actor.id,
+            Shift.role == role,
+            Shift.status == "open",
+        )
+        .order_by(Shift.id.desc())
+        .first()
+    )
+    if shift is None:
+        raise OperationsError("inicia un turno antes de registrar bases")
 
     if payload.base_id:
         base = (
@@ -565,7 +736,6 @@ def register_manual_base(
 
 
 def close_shift(db: Session, actor: User, payload: CloseShiftRequest) -> dict[str, Any]:
-    day = get_or_create_business_day(db, actor)
     role = actor.role if actor.role in {"promoter", "jefe-de-sala"} else "promoter"
     shift = (
         db.query(Shift)
@@ -573,7 +743,6 @@ def close_shift(db: Session, actor: User, payload: CloseShiftRequest) -> dict[st
             joinedload(Shift.bases), joinedload(Shift.awards), joinedload(Shift.closing)
         )
         .filter(
-            Shift.business_day_id == day.id,
             Shift.user_id == actor.id,
             Shift.role == role,
             Shift.status == "open",
@@ -584,10 +753,13 @@ def close_shift(db: Session, actor: User, payload: CloseShiftRequest) -> dict[st
         raise OperationsError("no hay turno abierto")
     if shift.closing is not None:
         raise OperationsError("el turno ya tiene cierre registrado")
+    day = shift.business_day
 
     total_bases = sum(b.amount for b in shift.bases)
     total_awards = sum(a.amount for a in shift.awards)
-    expected = total_bases - total_awards
+    paid_awards = sum(int(a.amount // 1000) * 1000 for a in shift.awards)
+    retained_amount = total_awards - paid_awards
+    expected = total_bases - paid_awards - retained_amount
     actual_difference = expected - payload.delivered_amount
     has_difference = abs(actual_difference) >= 1
     closing_signature = payload.closing_signature or (
@@ -751,11 +923,15 @@ def list_turnos(db: Session) -> list[dict[str, Any]]:
                 "date": shift.business_day.day_date.isoformat()
                 if shift.business_day
                 else "",
-                "start": shift.started_at.strftime("%H:%M") if shift.started_at else "",
-                "end": c.time_label,
+                "start": business_datetime_label(shift.started_at),
+                "end": business_datetime_label(c.closed_at),
                 "diff": c.difference,
                 "totalBases": c.total_bases,
                 "totalAwards": c.total_awards,
+                "paidAwards": sum(int(a.amount // 1000) * 1000 for a in shift.awards),
+                "retainedAmount": c.total_awards
+                - sum(int(a.amount // 1000) * 1000 for a in shift.awards),
+                "scheduleLabel": shift.schedule_label or "",
                 "expectedReturn": c.expected_amount,
                 "deliveredAmount": c.delivered_amount,
                 "bases": [
@@ -773,6 +949,9 @@ def list_turnos(db: Session) -> list[dict[str, Any]]:
                         "time": a.time_label,
                         "machine": a.machine_no,
                         "amount": a.amount,
+                        "paidAmount": int(a.amount // 1000) * 1000,
+                        "retainedAmount": a.amount - int(a.amount // 1000) * 1000,
+                        "paperChecked": bool(a.paper_checked),
                     }
                     for a in shift.awards
                 ],
@@ -809,11 +988,15 @@ def list_turnos_for_day(db: Session, business_day_id: int) -> list[dict[str, Any
                 "date": shift.business_day.day_date.isoformat()
                 if shift.business_day
                 else "",
-                "start": shift.started_at.strftime("%H:%M") if shift.started_at else "",
-                "end": c.time_label,
+                "start": business_datetime_label(shift.started_at),
+                "end": business_datetime_label(c.closed_at),
                 "diff": c.difference,
                 "totalBases": c.total_bases,
                 "totalAwards": c.total_awards,
+                "paidAwards": sum(int(a.amount // 1000) * 1000 for a in shift.awards),
+                "retainedAmount": c.total_awards
+                - sum(int(a.amount // 1000) * 1000 for a in shift.awards),
+                "scheduleLabel": shift.schedule_label or "",
                 "expectedReturn": c.expected_amount,
                 "deliveredAmount": c.delivered_amount,
                 "bases": [
@@ -826,6 +1009,9 @@ def list_turnos_for_day(db: Session, business_day_id: int) -> list[dict[str, Any
                         "time": a.time_label,
                         "machine": a.machine_no,
                         "amount": a.amount,
+                        "paidAmount": int(a.amount // 1000) * 1000,
+                        "retainedAmount": a.amount - int(a.amount // 1000) * 1000,
+                        "paperChecked": bool(a.paper_checked),
                     }
                     for a in shift.awards
                 ],

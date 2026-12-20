@@ -13,6 +13,9 @@ export interface Award {
   time: string;
   machine: number;
   amount: number;
+  paidAmount?: number;
+  retainedAmount?: number;
+  paperChecked?: boolean;
 }
 
 export interface MachineCounter {
@@ -50,6 +53,10 @@ export interface Promoter {
   username: string;
   name: string;
   status?: string;
+  date?: string;
+  startedAt?: string;
+  endedAt?: string;
+  scheduleLabel?: string;
   bases: Base[];
   awards: Award[];
   closing?: PromotorClosing;
@@ -65,6 +72,9 @@ export interface TurnoDetail {
   diff: number;
   totalBases: number;
   totalAwards: number;
+  paidAwards?: number;
+  retainedAmount?: number;
+  scheduleLabel?: string;
   expectedReturn: number;
   deliveredAmount: number;
   bases: Base[];
@@ -214,6 +224,23 @@ export async function fetchPromoterState(): Promise<PromoterState> {
   return apiRequest<PromoterState>("/api/v1/promoters/state");
 }
 
+export async function startPromoterShift(scheduleLabel: string): Promise<PromoterState> {
+  return apiRequest<PromoterState>("/api/v1/promoters/start", {
+    method: "POST",
+    body: JSON.stringify({ schedule_label: scheduleLabel }),
+  });
+}
+
+export async function setAwardPaperCheck(
+  awardId: number,
+  checked: boolean,
+): Promise<PromoterState> {
+  return apiRequest<PromoterState>(`/api/v1/promoters/awards/${awardId}/paper-check`, {
+    method: "PATCH",
+    body: JSON.stringify({ checked }),
+  });
+}
+
 export async function registerPromoterAward(
   machine: number,
   amount: number,
@@ -352,6 +379,25 @@ export async function createUser(
     method: "POST",
     body: JSON.stringify(user),
   });
+}
+
+export async function updateUser(
+  userId: number,
+  user: Partial<Pick<Usuario, "username" | "name" | "email" | "role">> & { password?: string },
+): Promise<Usuario> {
+  const body = Object.fromEntries(
+    Object.entries(user).filter(([, value]) => value !== undefined && value !== ""),
+  );
+  return apiRequest<Usuario>(`/api/v1/users/${userId}`, {
+    method: "PATCH",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function deleteUser(
+  userId: number,
+): Promise<{ id: number; message: string }> {
+  return apiRequest(`/api/v1/users/${userId}`, { method: "DELETE" });
 }
 
 export async function setUserStatus(

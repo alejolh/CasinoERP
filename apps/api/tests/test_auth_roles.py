@@ -73,6 +73,70 @@ class AuthRoleTests(unittest.TestCase):
         self.assertEqual(cashier_response.status_code, 403)
         self.assertEqual(admin_response.status_code, 200)
 
+    def test_creating_promoter_accounts_is_admin_only(self) -> None:
+        cashier_login = self.client.post(
+            "/api/v1/auth/login",
+            json={"username": "cashier", "password": "cashier123"},
+        )
+        cashier_response = self.client.post(
+            "/api/v1/cashier/promoters",
+            headers={
+                "Authorization": f"Bearer {cashier_login.json()['access_token']}"
+            },
+            json={
+                "name": "Promotor No Autorizado",
+                "username": "promotor-no-autorizado",
+            },
+        )
+        admin_login = self.client.post(
+            "/api/v1/auth/login",
+            json={"username": "admin", "password": "admin12345"},
+        )
+        admin_response = self.client.post(
+            "/api/v1/cashier/promoters",
+            headers={"Authorization": f"Bearer {admin_login.json()['access_token']}"},
+            json={
+                "name": "Promotor Creado por Admin",
+                "username": "promotor-creado-admin",
+            },
+        )
+
+        self.assertEqual(cashier_response.status_code, 403)
+        self.assertEqual(admin_response.status_code, 200)
+
+    def test_business_day_detail_counts_open_and_not_started_shifts(self) -> None:
+        cashier_login = self.client.post(
+            "/api/v1/auth/login",
+            json={"username": "cashier", "password": "cashier123"},
+        )
+        cashier_headers = {
+            "Authorization": f"Bearer {cashier_login.json()['access_token']}"
+        }
+        day = self.client.get("/api/v1/cashier/state", headers=cashier_headers).json()
+        admin_login = self.client.post(
+            "/api/v1/auth/login",
+            json={"username": "admin", "password": "admin12345"},
+        )
+        admin_headers = {
+            "Authorization": f"Bearer {admin_login.json()['access_token']}"
+        }
+        create_promoter_response = self.client.post(
+            "/api/v1/cashier/promoters",
+            headers=admin_headers,
+            json={"name": "Promotor Pendiente", "username": "promotor-pendiente"},
+        )
+        self.assertEqual(create_promoter_response.status_code, 200)
+        self.assertEqual(create_promoter_response.json()["status"], "not_started")
+        self.assertEqual(create_promoter_response.json()["startedAt"], "")
+
+        response = self.client.get(
+            f"/api/v1/cashier/days/{day['date']}", headers=admin_headers
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["shiftCounts"]["open"], 1)
+        self.assertEqual(response.json()["shiftCounts"]["notStarted"], 1)
+
     def test_audit_events_are_admin_only(self) -> None:
         promoter_login = self.client.post(
             "/api/v1/auth/login",

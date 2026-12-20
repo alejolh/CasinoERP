@@ -1,10 +1,13 @@
 import { X, FileCheck, CheckCircle, AlertCircle, FileText } from 'lucide-react';
 import { useState, useRef } from 'react';
 import { formatCOP } from '../utils/currency';
+import { toast } from 'sonner';
 
 interface CloseShiftModalProps {
   totalBases: number;
   totalAwards: number;
+  paidAwards: number;
+  retainedAmount: number;
   shouldReturn: number;
   onClose: () => void;
   onConfirmClosing: (
@@ -26,6 +29,8 @@ interface CloseShiftModalProps {
 export default function CloseShiftModal({
   totalBases,
   totalAwards,
+  paidAwards,
+  retainedAmount,
   shouldReturn,
   onClose,
   onConfirmClosing,
@@ -211,10 +216,13 @@ export default function CloseShiftModal({
         setSubmitError("No se guardó el cierre. Revisa la conexión e inténtalo de nuevo.");
         return;
       }
-      alert(
-        hasDifference
-          ? `Turno cerrado. Vale por ${formatCOP(Math.abs(difference))} registrado.`
-          : "Turno cerrado y guardado correctamente.",
+      toast.success(
+        hasDifference ? "Turno cerrado con vale" : "Turno cerrado correctamente",
+        {
+          description: hasDifference
+            ? `Vale por ${formatCOP(Math.abs(difference))} guardado.`
+            : `${formatCOP(retainedAmount)} en puchitos quedan para ti.`,
+        },
       );
       onClose();
     } catch (err) {
@@ -235,7 +243,7 @@ export default function CloseShiftModal({
 
   return (
     <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-2 sm:p-6 overflow-y-auto">
-      <div className="relative w-full max-w-3xl max-h-[calc(100dvh-16px)] overflow-y-auto bg-gradient-to-br from-black/90 via-fuchsia-950/40 to-black/90 border border-fuchsia-400/30 rounded-2xl shadow-2xl">
+      <div className="relative w-full max-w-3xl max-h-[calc(100dvh-16px-env(safe-area-inset-top)-env(safe-area-inset-bottom))] overflow-y-auto bg-gradient-to-br from-black/90 via-fuchsia-950/40 to-black/90 border border-fuchsia-400/30 rounded-2xl shadow-2xl">
         <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-fuchsia-400/40 to-transparent" />
 
         {/* Header */}
@@ -277,8 +285,18 @@ export default function CloseShiftModal({
               </div>
 
               <div className="flex items-center justify-between p-3 bg-purple-600/10 rounded border border-purple-400/20">
-                <span className="text-purple-300/80">🎁 Total pagado en premios</span>
+                <span className="text-purple-300/80">🎁 Total registrado de premios</span>
                 <span className="text-purple-400 font-mono text-lg">{formatCOP(totalAwards)}</span>
+              </div>
+
+              <div className="flex items-center justify-between p-3 bg-purple-600/10 rounded border border-purple-400/20">
+                <span className="text-purple-300/80">Efectivo entregado a clientes</span>
+                <span className="text-purple-300 font-mono">{formatCOP(paidAwards)}</span>
+              </div>
+
+              <div className="flex items-center justify-between p-3 bg-amber-600/10 rounded border border-amber-400/20">
+                <span className="text-amber-200/80">🪙 Puchitos para el promotor (separar)</span>
+                <span className="text-amber-300 font-mono">{formatCOP(retainedAmount)}</span>
               </div>
 
               <div className="h-px bg-fuchsia-400/20" />

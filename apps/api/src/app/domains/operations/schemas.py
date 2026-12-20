@@ -1,5 +1,5 @@
 from datetime import date, datetime, timezone
-from typing import Any
+from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field
@@ -18,6 +18,32 @@ def business_today() -> date:
 
 def time_now_label() -> str:
     return business_now().strftime("%H:%M")
+
+
+def business_datetime_label(value: datetime | None) -> str:
+    if value is None:
+        return ""
+    instant = value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
+    return instant.astimezone(BUSINESS_TIMEZONE).strftime("%Y-%m-%d %H:%M")
+
+
+PromoterSchedule = Literal[
+    "08:00-16:00",
+    "08:30-16:00",
+    "16:00-23:00",
+    "09:30-21:30",
+    "16:00-00:00",
+    "13:00-20:30",
+    "Fuera de horario",
+]
+
+
+class StartPromoterShiftRequest(BaseModel):
+    schedule_label: PromoterSchedule
+
+
+class AwardPaperCheckRequest(BaseModel):
+    checked: bool
 
 
 class ValePayload(BaseModel):
