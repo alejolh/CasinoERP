@@ -751,7 +751,6 @@ def close_shift(db: Session, actor: User, payload: CloseShiftRequest) -> dict[st
             Shift.status == "open",
         )
         .order_by(Shift.id.desc())
-        .with_for_update()
         .first()
     )
     if shift is None:

@@ -287,10 +287,10 @@ export default function PromoterDashboard() {
       applyPromoterState(state);
       return true;
     } catch (err) {
-      setApiError(
-        err instanceof Error ? err.message : "No se pudo cerrar el turno",
-      );
-      return false;
+      const message =
+        err instanceof Error ? err.message : "No se pudo cerrar el turno";
+      setApiError(message);
+      throw new Error(message);
     }
   };
 
