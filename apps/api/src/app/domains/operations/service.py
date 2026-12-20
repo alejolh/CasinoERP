@@ -555,14 +555,16 @@ def start_promoter_shift(
     db: Session, actor: User, payload: StartPromoterShiftRequest
 ) -> dict[str, Any]:
     role = actor.role if actor.role in {"promoter", "jefe-de-sala"} else "promoter"
+    db.query(User.id).filter(User.id == actor.id).with_for_update().one()
     open_shift = (
         db.query(Shift)
         .filter(Shift.user_id == actor.id, Shift.role == role, Shift.status == "open")
         .order_by(Shift.id.desc())
+        .with_for_update()
         .first()
     )
     if open_shift is not None:
-        raise OperationsError("ya tienes un turno abierto")
+        return get_my_promoter_state(db, actor)
 
     day = get_or_create_business_day(db, actor)
     shift = (
@@ -737,6 +739,7 @@ def register_manual_base(
 
 def close_shift(db: Session, actor: User, payload: CloseShiftRequest) -> dict[str, Any]:
     role = actor.role if actor.role in {"promoter", "jefe-de-sala"} else "promoter"
+    db.query(User.id).filter(User.id == actor.id).with_for_update().one()
     shift = (
         db.query(Shift)
         .options(
@@ -747,6 +750,8 @@ def close_shift(db: Session, actor: User, payload: CloseShiftRequest) -> dict[st
             Shift.role == role,
             Shift.status == "open",
         )
+        .order_by(Shift.id.desc())
+        .with_for_update()
         .first()
     )
     if shift is None:

@@ -236,6 +236,60 @@ class OperationsFlowTests(unittest.TestCase):
             self.assertEqual(state["promoter"]["status"], "not_started")
             self.assertEqual(state["promoter"]["startedAt"], "")
 
+    def test_start_retry_is_idempotent_and_closed_turn_waits_for_explicit_restart(
+        self,
+    ) -> None:
+        with next(get_db()) as db:
+            cashier = ops.get_actor(db, "cashier")
+            created = ops.create_promoter(
+                db,
+                cashier,
+                CreatePromoterRequest(
+                    name="Promotor Reintento",
+                    username="promotorreintento",
+                    password="promoter123",
+                ),
+            )
+            from app.domains.users.repository import UserRepository
+
+            promoter = UserRepository(db).get_by_username("promotorreintento")
+            assert promoter is not None
+            start_request = StartPromoterShiftRequest(schedule_label="08:00-16:00")
+            first_start = ops.start_promoter_shift(db, promoter, start_request)
+            retried_start = ops.start_promoter_shift(db, promoter, start_request)
+
+            self.assertEqual(retried_start["promoter"]["id"], created["id"])
+            self.assertEqual(retried_start["promoter"]["status"], "open")
+            self.assertEqual(
+                db.query(Shift)
+                .filter(Shift.user_id == promoter.id, Shift.status == "open")
+                .count(),
+                1,
+            )
+
+            closed = ops.close_shift(
+                db,
+                promoter,
+                CloseShiftRequest(
+                    delivered_amount=0,
+                    difference=0,
+                    closing_signature="signature",
+                ),
+            )
+            self.assertEqual(closed["promoter"]["status"], "closed")
+            self.assertEqual(
+                ops.get_my_promoter_state(db, promoter)["promoter"]["status"],
+                "closed",
+            )
+
+            restarted = ops.start_promoter_shift(
+                db, promoter, StartPromoterShiftRequest(schedule_label="16:00-23:00")
+            )
+            self.assertNotEqual(
+                restarted["promoter"]["id"], first_start["promoter"]["id"]
+            )
+            self.assertEqual(restarted["promoter"]["status"], "open")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router";
 import {
   Wallet,
@@ -60,6 +60,8 @@ export default function PromoterDashboard() {
   const [promoterShift, setPromoterShift] = useState<Promoter | null>(null);
   const [elapsedTime, setElapsedTime] = useState("00:00:00");
   const [apiError, setApiError] = useState<string | null>(null);
+  const [isStartingShift, setIsStartingShift] = useState(false);
+  const startShiftInFlight = useRef(false);
 
   // RBAC: Role-Based Access Control
   const [userRole, setUserRole] = useState<"promotor" | "jefe-de-sala">(
@@ -293,6 +295,9 @@ export default function PromoterDashboard() {
   };
 
   const handleStartShift = async () => {
+    if (startShiftInFlight.current || promoterShift?.status === "open") return;
+    startShiftInFlight.current = true;
+    setIsStartingShift(true);
     try {
       setApiError(null);
       applyPromoterState(await startPromoterShift(selectedSchedule));
@@ -303,6 +308,9 @@ export default function PromoterDashboard() {
       setApiError(
         err instanceof Error ? err.message : "No se pudo iniciar el turno",
       );
+    } finally {
+      startShiftInFlight.current = false;
+      setIsStartingShift(false);
     }
   };
 
@@ -497,10 +505,11 @@ export default function PromoterDashboard() {
             <button
               type="button"
               onClick={() => void handleStartShift()}
-              className="flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-cyan-700 px-4 font-semibold text-white hover:bg-cyan-600"
+              disabled={isStartingShift}
+              className="flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-cyan-700 px-4 font-semibold text-white hover:bg-cyan-600 disabled:cursor-wait disabled:opacity-70"
             >
               <CalendarClock className="h-5 w-5" />
-              Iniciar turno ahora
+              {isStartingShift ? "Iniciando turno..." : "Iniciar turno ahora"}
             </button>
             {awards.length > 0 && (
               <button
